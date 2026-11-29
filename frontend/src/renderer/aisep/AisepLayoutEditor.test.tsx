@@ -563,7 +563,7 @@ describe("layout editing: saving (view_set_layout, design §3.1)", () => {
 		finish();
 		const alert = await screen.findByRole("alert");
 		expect(alert).toHaveTextContent(
-			`The layout change to “Layered Viewpoint” on branch ${BRANCH} was not saved: ${en["views.layout.rejected.dirty"]}`,
+			`The layout change to “Layered Viewpoint” on branch ${BRANCH} was not saved.${en["views.layout.rejected.dirty"]}`,
 		);
 		await back();
 		expect(screen.getAllByRole("alert")).toHaveLength(1);
@@ -573,6 +573,21 @@ describe("layout editing: saving (view_set_layout, design §3.1)", () => {
 		// Seen there: it does not follow the user to the other view.
 		await userEvent.click(screen.getByRole("button", { name: /另一个视图/ }));
 		expect(screen.queryByRole("alert")).toBeNull();
+	});
+
+	const noCopy: [string, Error, string, string][] = [
+		["not from the server", new TypeError("Failed to fetch"), en["error.unexpected"], "Failed to fetch"],
+		["of a reason without its own copy", new AisepToolError("COMMIT_FAILED", "hook said no", false, "run it by hand", { reason: "some-new-reason" }), en["error.code.COMMIT_FAILED"], "hook said no (run it by hand)"],
+	];
+	it.each(noCopy)("a save that fails after the user left for an error %s says what it means, with the original words", async (_, error, meaning, detail) => {
+		const { finish } = await saveAndLeave(() => Promise.reject(error));
+		finish();
+		const said = `${en["views.layout.saveError"].replace("{{message}}", meaning)}Details: ${detail}`;
+		const alert = await screen.findByRole("alert");
+		expect(alert).toHaveTextContent(`The layout change to “Layered Viewpoint” on branch ${BRANCH} was not saved.${said}`);
+		await back();
+		expect(screen.getByRole("alert").textContent).toBe(said);
+		await enabled(en["views.layout.edit"]);
 	});
 
 	it("a conflict after the user left says so too, and can be closed", async () => {
@@ -719,6 +734,22 @@ describe("layout editing: saving (view_set_layout, design §3.1)", () => {
 		expect(screen.queryByText(en["views.rendering"])).toBeNull();
 	});
 
+	it("says that it is drawing, not saving, once a save is in and its redraw is not", async () => {
+		const { client } = stub(async (input) => ok(input));
+		await startEditing(client);
+		drag(box("quoteApp"), 40, 0);
+		let redraw = () => {};
+		client.renderView = () => new Promise((resolve) => (redraw = () => resolve(rendered())));
+		await userEvent.click(screen.getByRole("button", { name: en["views.layout.save"] }));
+		expect(await screen.findByText(en["views.layout.saved"])).toBeInTheDocument();
+		expect(screen.getByText(en["views.rendering"])).toBeInTheDocument();
+		expect(screen.queryByText(en["views.layout.saving"])).toBeNull();
+		expect(screen.getByRole("button", { name: en["views.layout.edit"] })).toBeDisabled();
+		redraw();
+		await enabled(en["views.layout.edit"]);
+		expect(screen.queryByText(en["views.rendering"])).toBeNull();
+	});
+
 	it("takes a CONFLICT whose currentEtag is our own content as saved (a retried save), with no dialog", async () => {
 		let sent: SetLayoutInput | undefined;
 		const { client } = stub(async (input) => {
@@ -820,6 +851,18 @@ describe("layout editing: what the page registers for leaving (AisepLayoutLeaveG
 		finish();
 		expect(await screen.findByText(en["views.layout.saved"])).toBeInTheDocument();
 		expectCleared(risk);
+	});
+
+	it("clears the risk as soon as the save is in, while its redraw is not", async () => {
+		const risk = spyRisk();
+		const { client } = stub(async (input) => ok(input));
+		await startEditing(client);
+		drag(box("quoteApp"), 40, 0);
+		client.renderView = () => new Promise(() => undefined);
+		await userEvent.click(screen.getByRole("button", { name: en["views.layout.save"] }));
+		expect(await screen.findByText(en["views.layout.saved"])).toBeInTheDocument();
+		expectCleared(risk);
+		expect(screen.getByText(en["views.rendering"])).toBeInTheDocument();
 	});
 
 	it("registers a restore without a draft until it is answered", async () => {

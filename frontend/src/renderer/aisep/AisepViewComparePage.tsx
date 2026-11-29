@@ -7,10 +7,10 @@ import { useMemo } from "react";
 import { LayoutGrid } from "@/components/app-icons";
 import { buttonVariants } from "@/components/ui/button";
 import { PageTopbar, PageTopbarTitle } from "../components/PageTopbar";
-import { aisepErrorMessage } from "./AisepApprovalProgress";
+import { AisepErrorText } from "./AisepApprovalProgress";
 import { svgDataUrl } from "./AisepViewsPage";
 import { modelClient } from "./AisepWorkbenchPage";
-import { QUERY_LIMIT_MAX, asSelect, type AisepModelClient, type Iri } from "./data/client";
+import { AisepToolError, QUERY_LIMIT_MAX, asSelect, type AisepModelClient, type Iri } from "./data/client";
 import { shouldRetryAisep } from "./data/mcp-client";
 import { useAisepT, type AisepT } from "./i18n";
 
@@ -23,7 +23,7 @@ const COMMIT = /^[0-9a-f]{7,64}$/;
  * aisep/diff.py calls kind=view: typed arch:Diagram, arch:Catalog or arch:Matrix, directly or through rdfs:subClassOf.
  */
 export function viewMembersQuery(view: Iri): string {
-	if (!SAFE_IRI.test(view)) throw new Error(`not an IRI: ${view}`);
+	if (!SAFE_IRI.test(view)) throw new AisepToolError("INVALID_IRI", `not an IRI: ${view}`, false);
 	return `SELECT ?member ?label WHERE {
   FILTER EXISTS { VALUES ?viewType { arch:Diagram arch:Catalog arch:Matrix } <${view}> a/rdfs:subClassOf* ?viewType }
   OPTIONAL { ?member arch:inView <${view}> OPTIONAL { ?member skos:prefLabel ?label FILTER(langMatches(lang(?label), "zh")) } }
@@ -48,7 +48,7 @@ function localName(iri: Iri): string {
 
 async function viewMembers(client: AisepModelClient, view: Iri, ref: string, signal: AbortSignal): Promise<ViewMembers> {
 	const result = asSelect(await client.query(viewMembersQuery(view), { ref, limit: QUERY_LIMIT_MAX }, { signal }));
-	if (result.truncated) throw new Error(`the server truncated the members at ${result.rows.length} rows`);
+	if (result.truncated) throw new AisepToolError("RESULT_TRUNCATED", `the server truncated the members at ${result.rows.length} rows`, false);
 	const members = new Map<Iri, string>();
 	for (const row of result.rows) {
 		if (row.member && !members.has(row.member.value)) members.set(row.member.value, row.label?.value ?? localName(row.member.value));
@@ -124,7 +124,7 @@ function Compare({ client, view, base, head, t }: { client: AisepModelClient; vi
 				{t("gate.compare.refs", { base: base.slice(0, 7), head: head.slice(0, 7) })}
 			</p>
 			{error ? (
-				<p role="alert" className="text-xs text-destructive">{t("gate.error", { message: aisepErrorMessage(error) })}</p>
+				<p role="alert" className="text-xs text-destructive"><AisepErrorText k="gate.error" error={error} /></p>
 			) : !changes ? (
 				<p role="status" className="text-xs text-muted-foreground">{t("section.loading")}</p>
 			) : (
@@ -215,7 +215,7 @@ function Drawing({
 			{exists === false ? (
 				<p className="text-xs text-muted-foreground">{t("gate.compare.absent")}</p>
 			) : drawing.isError ? (
-				<p role="alert" className="text-xs text-destructive">{t("views.renderError", { message: aisepErrorMessage(drawing.error) })}</p>
+				<p role="alert" className="text-xs text-destructive"><AisepErrorText k="views.renderError" error={drawing.error} /></p>
 			) : drawing.data && !svg ? (
 				<p className="text-xs text-muted-foreground">{t("gate.compare.noSvg")}</p>
 			) : src ? (

@@ -8,14 +8,14 @@
 // Layout (ADR-032 P3): on a local branch other than main, a declared ArchiMate/C4 view's boxes can be dragged (or moved
 // with the arrow keys and the X/Y fields) and saved with view_set_layout; the draft stays in the page until then.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { Download, LayoutGrid, Maximize2, PanelLeft, ZoomIn, ZoomOut } from "@/components/app-icons";
 import { Button } from "@/components/ui/button";
 import { Pressable } from "@/components/ui/pressable";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PageTopbar, PageTopbarTitle } from "../components/PageTopbar";
 import { aoBridge } from "../lib/bridge";
-import { aisepErrorMessage } from "./AisepApprovalProgress";
+import { AisepErrorDetail, AisepErrorText } from "./AisepApprovalProgress";
 import { draftPosition, elementName, LayoutEditBar, LayoutPositionFields, useLayoutDraft, type LayoutDraft } from "./AisepLayoutEditor";
 import { AisepLayoutLeaveGuard } from "./AisepLayoutLeaveGuard";
 import { modelClient } from "./AisepWorkbenchPage";
@@ -217,13 +217,10 @@ export function AisepViewsPage({ client = modelClient }: { client?: AisepModelCl
 			) : null}
 			{lateFailures.map(({ key, result }) => (
 				<div key={key} role="alert" className="flex items-center gap-2 border-b border-border px-6 py-2 text-xs text-destructive">
-					<p className="min-w-0 break-words">
-						{t("views.layout.lateFailure", {
-							title: result.title,
-							branch: result.branch,
-							message: result.kind === "conflict" ? t("views.layout.conflict") : result.message,
-						})}
-					</p>
+					<div className="min-w-0 break-words">
+						<p>{t("views.layout.lateFailure", { title: result.title, branch: result.branch })}</p>
+						<p>{result.kind === "conflict" ? t("views.layout.conflict") : result.message}</p>
+					</div>
 					<Button variant="ghost" size="sm" onClick={() => layout.setResult(key, undefined)}>
 						{t("views.element.close")}
 					</Button>
@@ -254,7 +251,7 @@ export function AisepViewsPage({ client = modelClient }: { client?: AisepModelCl
 					{listing.isLoading ? <p className="text-xs text-muted-foreground">{t("views.loading")}</p> : null}
 					{listing.isError ? (
 						<p role="alert" className="text-xs text-destructive">
-							{t("views.loadError", { message: aisepErrorMessage(listing.error) })}
+							<AisepErrorText k="views.loadError" error={listing.error} />
 						</p>
 					) : null}
 					{listing.data && listing.data.result.models.every((model) => model.views.length + model.projections.length === 0) ? (
@@ -423,9 +420,9 @@ function ViewPane({
 		return (
 			<div role="alert" className="flex flex-col gap-1 px-6 pt-6 text-xs">
 				<p className="text-destructive">
-					{unavailable ? t("views.rendererUnavailable") : t("views.renderError", { message: aisepErrorMessage(view.error) })}
+					{unavailable ? t("views.rendererUnavailable") : <AisepErrorText k="views.renderError" error={view.error} />}
 				</p>
-				{unavailable ? <p className="text-muted-foreground">{aisepErrorMessage(view.error)}</p> : null}
+				{unavailable ? <p><AisepErrorDetail error={view.error} /></p> : null}
 			</div>
 		);
 	}
@@ -533,7 +530,7 @@ function SvgViewer({
 	const panned = useRef(false);
 	/** The user zoomed or panned: a resize must not undo that. */
 	const adjusted = useRef(false);
-	const [downloadError, setDownloadError] = useState("");
+	const [downloadError, setDownloadError] = useState<ReactNode>();
 	/** A press on an element box while editing: it becomes a drag once it moved more than 3 px. */
 	const nodeDrag = useRef<
 		{ iri: string; x: number; y: number; from: { x: number; y: number }; to?: { x: number; y: number }; moving: boolean } | undefined
@@ -620,11 +617,11 @@ function SvgViewer({
 	 */
 	const transform = `translate(${offset.x}px, ${offset.y}px) scale(${scale})`;
 	const download = async () => {
-		setDownloadError("");
+		setDownloadError(undefined);
 		try {
 			await aoBridge.chatImage.save({ name: fileName(title), bytes: new TextEncoder().encode(svg) });
 		} catch (error) {
-			setDownloadError(t("views.downloadError", { message: aisepErrorMessage(error) }));
+			setDownloadError(<AisepErrorText k="views.downloadError" error={error} />);
 		}
 	};
 
@@ -926,7 +923,7 @@ function ElementPanel({
 				{details.isLoading ? <p className="text-muted-foreground">{t("views.element.loading")}</p> : null}
 				{details.isError ? (
 					<p role="alert" className="text-destructive">
-						{t("views.element.error", { message: aisepErrorMessage(details.error) })}
+						<AisepErrorText k="views.element.error" error={details.error} />
 					</p>
 				) : null}
 				{d ? (
@@ -945,7 +942,7 @@ function ElementPanel({
 				{views.isLoading ? <p className="text-muted-foreground">{t("views.element.loading")}</p> : null}
 				{views.isError ? (
 					<p role="alert" className="text-destructive">
-						{t("views.element.error", { message: aisepErrorMessage(views.error) })}
+						<AisepErrorText k="views.element.error" error={views.error} />
 					</p>
 				) : null}
 				{views.data && views.data.length === 0 ? <p className="text-muted-foreground">{t("views.element.noViews")}</p> : null}

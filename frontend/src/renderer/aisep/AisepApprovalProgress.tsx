@@ -5,10 +5,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import { Check, RefreshCw } from "@/components/app-icons";
 import { Button } from "@/components/ui/button";
+import { appI18n } from "../i18n";
 import { APPROVAL_STAGES, DEFAULT_MAIN_REF, approvalProgress, type ApprovalStage } from "./data/approval-progress";
 import { AisepToolError, type AisepModelClient } from "./data/client";
-import { shouldRetryAisep } from "./data/mcp-client";
-import { useAisepT, type AisepMessageKey } from "./i18n";
+import { McpProtocolError, shouldRetryAisep } from "./data/mcp-client";
+import { aisepCatalogs, aisepFixedT, useAisepT, type AisepMessageKey, type AisepT } from "./i18n";
 
 export const PROGRESS_POLL_MS = 15_000;
 
@@ -24,10 +25,47 @@ export const APPROVAL_STAGE_TEXT: Record<ApprovalStage, AisepMessageKey> = {
 	merged: "gate.progress.stage.merged",
 };
 
-/** The one way AISEP pages show a server error: its message, then the hint in brackets (the code is not shown). */
+const ERROR_CODE_PREFIX = "error.code.";
+
+/** What an error means, in the app's language, by its code (aisep errors.CODES and the client's own). */
+function errorText(error: unknown, t: AisepT): string {
+	if (!(error instanceof AisepToolError || error instanceof McpProtocolError)) return t("error.unexpected");
+	const key = `${ERROR_CODE_PREFIX}${error.code}`;
+	if (!Object.hasOwn(aisepCatalogs.en, key)) return t("error.unknownCode", { code: error.code });
+	return t(key as AisepMessageKey, error instanceof McpProtocolError ? { status: error.status } : undefined);
+}
+
+/** The original words (English or the server's own language), with the server's hint. */
+function errorOriginal(error: unknown, t: AisepT): string {
+	const message = error instanceof Error ? error.message : String(error);
+	return error instanceof AisepToolError && error.hint ? t("error.withHint", { message, hint: error.hint }) : message;
+}
+
+/** An error as one string, for places that take only text (a tooltip); elsewhere use AisepErrorText. */
 export function aisepErrorMessage(error: unknown): string {
-	if (error instanceof AisepToolError) return error.hint ? `${error.message}（${error.hint}）` : error.message;
-	return error instanceof Error ? error.message : String(error);
+	const t = aisepFixedT(appI18n, appI18n.language);
+	return t("error.withDetail", { message: errorText(error, t), detail: errorOriginal(error, t) });
+}
+
+/** The original words in small print, under the page's own text. */
+export function AisepErrorDetail({ error }: { error: unknown }) {
+	const t = useAisepT();
+	return (
+		<span className="block break-words text-caption text-muted-foreground">
+			{t("error.detail", { detail: errorOriginal(error, t) })}
+		</span>
+	);
+}
+
+/** The one way AISEP pages show an error: `k` with what it means in the app's language, then the original words. */
+export function AisepErrorText({ k, error }: { k: AisepMessageKey; error: unknown }) {
+	const t = useAisepT();
+	return (
+		<>
+			{t(k, { message: errorText(error, t) })}
+			<AisepErrorDetail error={error} />
+		</>
+	);
 }
 
 export function AisepApprovalProgress({
@@ -103,7 +141,7 @@ export function AisepApprovalProgress({
 				</ol>
 			) : null}
 			{progress.isError ? (
-				<p role="alert" className="text-xs text-destructive">{t("gate.error", { message: aisepErrorMessage(progress.error) })}</p>
+				<p role="alert" className="text-xs text-destructive"><AisepErrorText k="gate.error" error={progress.error} /></p>
 			) : null}
 			<p className="text-caption text-muted-foreground">{t("gate.progress.fetchNote")}</p>
 		</section>

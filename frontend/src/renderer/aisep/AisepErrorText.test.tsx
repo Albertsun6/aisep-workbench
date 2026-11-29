@@ -1,0 +1,77 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { APP_LOCALES, appI18n } from "../i18n";
+import { AisepErrorText, aisepErrorMessage } from "./AisepApprovalProgress";
+import { AisepToolError } from "./data/client";
+import { McpProtocolError } from "./data/mcp-client";
+import { aisepCatalogs, aisepFixedT, type AisepMessageKey } from "./i18n";
+
+// aisep/errors.py CODES (docs/mcp-interface.md §7.2), then the codes the client makes itself.
+const SERVER_CODES = `
+INVALID_ARGUMENT UNKNOWN_TYPE ABSTRACT_TYPE INVALID_DATETIME ACTIVITY_TIME_ORDER GATE_UNKNOWN
+MODULES_NOT_IN_REF PATH_OUTSIDE_ROOT NOT_A_GIT_REPO NOT_A_WORKTREE MODEL_NOT_FOUND ELEMENT_NOT_FOUND REF_NOT_FOUND
+BRANCH_NOT_CHECKED_OUT WORKTREE_NOT_FOUND
+PLAN_STALE PLAN_REQUIRED PRECONDITION_FAILED STALE_BASE WRITE_REJECTED REFERENCED CASCADE_REQUIRED PROTECTED_RESOURCE IRI_EXISTS MODEL_INVALID GATE_FAILED
+APPROVER_NOT_ALLOWED AGENT_NOT_ALLOWED STALE_HEAD
+NO_MERGE_BASE AMBIGUOUS_MERGE_BASE DETACHED_HEAD DIRTY_WORKTREE COMMIT_FAILED
+LOCKED CONFLICT WORKTREE_CHANGED
+PARSE_FAILED EDIT_UNSAFE DIFF_PARSE_FAILED DIFF_BNODE_UNSUPPORTED QUERY_FAILED QUERY_NOT_READONLY QUERY_TIMEOUT
+RENDERER_UNAVAILABLE
+INTERNAL`.trim().split(/\s+/);
+const CLIENT_CODES = [
+	"RESULT_TRUNCATED", "UNEXPECTED_RESULT_KIND", "UNEXPECTED_VALUE", "INVALID_IRI", "NO_FIXTURE", "READ_ONLY_FIXTURE", "AO_UNREACHABLE",
+];
+const PROTOCOL_CODES = ["TIMEOUT", "NO_RESPONSE", "UNKNOWN_TOOL", "RPC_ERROR", "HTTP_ERROR", "BAD_RESPONSE"];
+
+afterEach(async () => {
+	cleanup();
+	await appI18n.changeLanguage("en");
+});
+
+describe("AISEP error text", () => {
+	it("has its own text for every code, and no text for a code nothing raises", () => {
+		const keys = Object.keys(aisepCatalogs.en).filter((key) => key.startsWith("error.code."));
+		const codes = [...SERVER_CODES, ...CLIENT_CODES, ...PROTOCOL_CODES];
+		expect(keys.sort()).toEqual(codes.map((code) => `error.code.${code}`).sort());
+		for (const locale of APP_LOCALES.filter((l) => l !== "en")) {
+			for (const key of keys as AisepMessageKey[]) {
+				expect(aisepCatalogs[locale][key], `${locale} ${key}`).not.toBe(aisepCatalogs.en[key]);
+			}
+		}
+	});
+
+	it("says what a server error means in the app's language and keeps the original words, with the hint, as the detail", async () => {
+		await appI18n.changeLanguage("de");
+		const error = new AisepToolError("REF_NOT_FOUND", "ref nope does not exist", false, "push it first");
+		render(<p role="alert"><AisepErrorText k="gate.error" error={error} /></p>);
+		const de = aisepCatalogs.de;
+		const alert = screen.getByRole("alert");
+		expect(alert.firstChild?.textContent).toBe(`Laden fehlgeschlagen: ${de["error.code.REF_NOT_FOUND"]}`);
+		expect(alert.lastElementChild?.textContent).toBe("Details: ref nope does not exist (push it first)");
+		// As one string (tooltips); the brackets are the language's own.
+		expect(aisepErrorMessage(error)).toBe(`${de["error.code.REF_NOT_FOUND"]} (Details: ref nope does not exist (push it first))`);
+		await appI18n.changeLanguage("zh-CN");
+		expect(aisepErrorMessage(error)).toContain("（详情：ref nope does not exist（push it first））");
+	});
+
+	it.each([
+		["TIMEOUT", new McpProtocolError("m: timed out after 5 ms", 0, undefined, true)],
+		["NO_RESPONSE", new McpProtocolError("m: no response", 0)],
+		["UNKNOWN_TOOL", new McpProtocolError("m: Unknown tool: m", 200, -32602)],
+		["RPC_ERROR", new McpProtocolError("m: Invalid params", 200, -32602)],
+		["HTTP_ERROR", new McpProtocolError("m: HTTP 502: bad gateway", 502)],
+		["BAD_RESPONSE", new McpProtocolError("m: HTTP 200: no structuredContent", 200)],
+	])("maps a protocol error to %s", async (code, error) => {
+		await appI18n.changeLanguage("zh-CN");
+		expect(error.code).toBe(code);
+		const t = aisepFixedT(appI18n, "zh-CN");
+		expect(aisepErrorMessage(error).startsWith(t(`error.code.${code}` as AisepMessageKey, { status: error.status }))).toBe(true);
+	});
+
+	it("names an unknown code, and calls anything without a code unexpected", async () => {
+		await appI18n.changeLanguage("zh-CN");
+		expect(aisepErrorMessage(new AisepToolError("NEW_CODE", "boom", false))).toBe("模型服务报错（NEW_CODE）。（详情：boom）");
+		expect(aisepErrorMessage(new TypeError("Failed to fetch"))).toBe("出现了意外错误。（详情：Failed to fetch）");
+		expect(aisepErrorMessage("text")).toBe("出现了意外错误。（详情：text）");
+	});
+});

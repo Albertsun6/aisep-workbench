@@ -7,6 +7,7 @@
 import type { components } from "../../../api/schema";
 import { apiClient, hasTrustedApiBaseUrl } from "../../lib/api-client";
 import { agentLabel } from "../../lib/agent-options";
+import { AisepToolError } from "./client";
 
 type AoSession = components["schemas"]["ControllersSessionView"];
 /** AO's raw session status: the 15 values of `ControllersSessionView.status`. */
@@ -111,7 +112,7 @@ export function agentSessionRows(sessions: readonly AoSession[]): AgentSessionRo
 /** Reads the local AO daemon: GET /api/v1/sessions. */
 export const aoSessionSource: AgentSessionSource = {
 	async list() {
-		if (!hasTrustedApiBaseUrl()) throw new Error("AO daemon is not reachable yet");
+		if (!hasTrustedApiBaseUrl()) throw new AisepToolError("AO_UNREACHABLE", "AO daemon is not reachable yet", true);
 		const { data, error } = await apiClient.GET("/api/v1/sessions");
 		if (error) throw error;
 		return agentSessionRows(data?.sessions ?? []);

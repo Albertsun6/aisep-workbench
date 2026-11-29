@@ -1,7 +1,7 @@
 // What the views page shows about a clicked shape (ADR-032 P1a exit ⑦): the element's details and the declared views
 // it is in (arch:inView), and the refs it can be looked at on. All read through model_query (§5.6), so a ref works the
 // same as for the views themselves.
-import { asSelect, type Iri, type QueryResult, type Sha } from "./client";
+import { AisepToolError, asSelect, type Iri, type QueryResult, type Sha } from "./client";
 
 /**
  * An absolute IRI that can go between < > in SPARQL text: the IRIs come from the server's own hits, but they are
@@ -12,7 +12,7 @@ export function isSparqlIri(iri: string): boolean {
 }
 
 export function elementDetailsQuery(iri: Iri): string {
-	if (!isSparqlIri(iri)) throw new Error(`not an IRI: ${iri}`);
+	if (!isSparqlIri(iri)) throw new AisepToolError("INVALID_IRI", `not an IRI: ${iri}`, false);
 	return `SELECT ?type ?prefLabel ?altLabel ?definition ?inModel WHERE {
   { <${iri}> a ?type } UNION { <${iri}> skos:prefLabel ?prefLabel } UNION { <${iri}> skos:altLabel ?altLabel }
   UNION { <${iri}> skos:definition ?definition } UNION { <${iri}> arch:inModel ?inModel }
@@ -20,7 +20,7 @@ export function elementDetailsQuery(iri: Iri): string {
 }
 
 export function elementViewsQuery(iri: Iri): string {
-	if (!isSparqlIri(iri)) throw new Error(`not an IRI: ${iri}`);
+	if (!isSparqlIri(iri)) throw new AisepToolError("INVALID_IRI", `not an IRI: ${iri}`, false);
 	return `SELECT DISTINCT ?view ?label WHERE {
   <${iri}> arch:inView ?view .
   OPTIONAL { ?view skos:prefLabel ?label }

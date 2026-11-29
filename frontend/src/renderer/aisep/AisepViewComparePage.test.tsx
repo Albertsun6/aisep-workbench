@@ -101,7 +101,7 @@ describe("viewMembersQuery", () => {
 		for (const char of [">", "<", '"', "{", "}", "|", "\\", "^", "`"]) {
 			expect(() => viewMembersQuery(`https://x/a${char}}UNION{?member<p>?o}#`)).toThrow();
 		}
-		expect(() => viewMembersQuery("view-quote-approval-app-usage")).toThrow();
+		expect(() => viewMembersQuery("view-quote-approval-app-usage")).toThrow(expect.objectContaining({ code: "INVALID_IRI" }));
 		expect(viewMembersQuery(VIEW)).toContain(`<${VIEW}> a/rdfs:subClassOf* ?viewType`);
 	});
 
@@ -200,6 +200,15 @@ describe("AisepViewComparePage", () => {
 		renderCompare(client);
 		await waitFor(() => expect(screen.getAllByText(en["gate.compare.noSvg"])).toHaveLength(2));
 		expect(screen.queryByText(en["views.rendering"])).toBeNull();
+	});
+
+	it("says the answer was cut off, in its own words, when the server truncates the members", async () => {
+		const { client } = compareClient();
+		client.query = async (sparql, target) => ({ ...snapshotQuery(sparql, target?.ref as string), truncated: true }) as QueryResult;
+		renderCompare(client);
+		const alert = await screen.findByRole("alert");
+		expect(alert.firstChild?.textContent).toBe(en["gate.error"].replace("{{message}}", en["error.code.RESULT_TRUNCATED"]));
+		expect(alert.lastElementChild).toHaveTextContent("the server truncated the members at 3 rows");
 	});
 
 	it("refuses a link without a usable view IRI or commit, and asks the server nothing", () => {

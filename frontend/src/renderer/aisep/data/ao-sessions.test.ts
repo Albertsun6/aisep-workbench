@@ -89,6 +89,6 @@ describe("AO session adapter", () => {
 	});
 
 	it("rejects when the AO daemon is not reachable", async () => {
-		await expect(aoSessionSource.list()).rejects.toThrow();
+		await expect(aoSessionSource.list()).rejects.toMatchObject({ code: "AO_UNREACHABLE" });
 	});
 });

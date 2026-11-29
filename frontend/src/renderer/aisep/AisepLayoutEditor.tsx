@@ -1,10 +1,10 @@
 // Layout editing on the views page (ADR-032 P3; aisep coordination design-view-layout-p3 §7). The draft is client-side
 // only (ADR-013, ADR-032 第 7 款末句): nothing reaches the server until 「保存布局」, which writes one layout file with
 // view_set_layout on a non-default branch. The SVG stays an <img>: links are redrawn by the server after the save.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { aisepErrorMessage } from "./AisepApprovalProgress";
+import { AisepErrorText } from "./AisepApprovalProgress";
 import { AisepToolError, type AisepModelClient, type Iri, type LayoutBox, type LayoutPoint, type RenderedSvgView } from "./data/client";
 import { layoutBoxes, layoutCoord, layoutEtag, layoutOf, type LayoutEditability } from "./data/layout";
 import type { AisepT } from "./i18n";
@@ -56,7 +56,7 @@ export type LayoutBusy = "write" | "redraw";
 /** What a write said. A refusal names its view and branch: it may come when another view is on screen. */
 export type LayoutResult =
 	| { kind: "saved"; warnings: number }
-	| { kind: "rejected"; message: string; title: string; branch: string }
+	| { kind: "rejected"; message: ReactNode; title: string; branch: string }
 	| { kind: "conflict"; title: string; branch: string };
 
 export function localName(iri: string): string {
@@ -137,7 +137,7 @@ export function useLayoutDraft(): LayoutDraft {
 }
 
 /** The reasons of a refused save (design §3.1), each with copy that says what to do; the draft is kept. */
-function rejectionMessage(error: AisepToolError, name: (iri: Iri) => string, t: AisepT): string {
+function rejectionMessage(error: AisepToolError, name: (iri: Iri) => string, t: AisepT): ReactNode {
 	const details = error.details ?? {};
 	const reason = typeof details.reason === "string" ? details.reason : "";
 	// The IRIs a geometry refusal names (view_set_layout's details.iris, in message order).
@@ -161,7 +161,7 @@ function rejectionMessage(error: AisepToolError, name: (iri: Iri) => string, t: 
 			if (iris.length >= 1) return t("views.layout.rejected.tooSparse", { a: iris[0] });
 			break;
 	}
-	return t("views.layout.saveError", { message: aisepErrorMessage(error) });
+	return <AisepErrorText k="views.layout.saveError" error={error} />;
 }
 
 /**
@@ -265,7 +265,7 @@ export function LayoutEditBar({
 			return { kind: "saved", warnings: warnings.length };
 		} catch (error) {
 			if (!(error instanceof AisepToolError)) {
-				return { kind: "rejected", message: t("views.layout.saveError", { message: aisepErrorMessage(error) }), ...about };
+				return { kind: "rejected", message: <AisepErrorText k="views.layout.saveError" error={error} />, ...about };
 			}
 			if (error.code !== "CONFLICT" || error.details?.reason !== "if-match-failed") {
 				return { kind: "rejected", message: rejectionMessage(error, name, t), ...about };

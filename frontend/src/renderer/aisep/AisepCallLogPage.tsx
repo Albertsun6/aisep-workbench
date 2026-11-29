@@ -12,12 +12,12 @@ import { Pressable } from "@/components/ui/pressable";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageTopbar, PageTopbarTitle } from "../components/PageTopbar";
-import { aisepErrorMessage } from "./AisepApprovalProgress";
+import { AisepErrorText } from "./AisepApprovalProgress";
 import { modelClient } from "./AisepWorkbenchPage";
 import { AUDITED_TOOLS, type AisepModelClient, type CallLogEntry, type CallLogInput } from "./data/client";
 import { shouldRetryAisep } from "./data/mcp-client";
 import { callLogSample, orSample } from "./data/samples";
-import { useAisepT } from "./i18n";
+import { useAisepT, type AisepMessageKey, type AisepT } from "./i18n";
 
 const ALL = "all";
 
@@ -107,7 +107,7 @@ export function AisepCallLogPage({ client = modelClient }: { client?: AisepModel
 					{log.isLoading ? (
 						<p role="status" className="text-xs text-muted-foreground">{t("section.loading")}</p>
 					) : log.isError ? (
-						<p role="alert" className="text-xs text-destructive">{t("gate.error", { message: aisepErrorMessage(log.error) })}</p>
+						<p role="alert" className="text-xs text-destructive"><AisepErrorText k="gate.error" error={log.error} /></p>
 					) : first?.data.log.path === null ? (
 						<p className="text-xs text-muted-foreground">{t("callLog.empty.noPath")}</p>
 					) : first && !first.data.log.present ? (
@@ -189,7 +189,8 @@ function CallLogTable({ items }: { items: CallLogEntry[] }) {
 									) : null}
 								</TableCell>
 								<TableCell>
-									<Badge variant={measured.outcome === "ok" ? "success" : "error"}>{measured.outcome}</Badge>
+									<Badge variant={measured.outcome === "ok" ? "success" : "error"}>{t(measured.outcome === "ok" ? "callLog.outcome.ok" : "callLog.outcome.rejected")}</Badge>{" "}
+									{measured.outcome === "ok" ? null : <code className="ml-1 text-caption text-muted-foreground">{measured.outcome}</code>}
 								</TableCell>
 								<TableCell>{measured.request.model ?? "—"}</TableCell>
 								<TableCell className="font-mono">{measured.target?.branch ?? "—"}</TableCell>
@@ -229,6 +230,26 @@ function useFormat() {
 	}, [language]);
 }
 
+/** The names of measured.request's fields; one this list does not know is shown as it is. */
+const REQUEST_FIELD_TEXT: Record<string, AisepMessageKey | undefined> = {
+	argsSha256: "callLog.field.argsSha256",
+	model: "callLog.field.model",
+	iris: "callLog.field.iris",
+	irisCount: "callLog.field.irisCount",
+	irisSha256: "callLog.field.irisSha256",
+	actionId: "callLog.field.actionId",
+	actionVersion: "callLog.field.actionVersion",
+	definitionDigest: "callLog.field.definitionDigest",
+	dryRun: "callLog.field.dryRun",
+	planDigestGiven: "callLog.field.planDigestGiven",
+	repoArg: "callLog.field.repoArg",
+};
+
+function fieldValue(value: unknown, t: AisepT): string {
+	if (typeof value === "boolean") return t(value ? "callLog.value.yes" : "callLog.value.no");
+	return Array.isArray(value) ? value.join("\n") : String(value);
+}
+
 function CallLogDetail({ entry }: { entry: CallLogEntry }) {
 	const t = useAisepT();
 	const format = useFormat();
@@ -243,13 +264,13 @@ function CallLogDetail({ entry }: { entry: CallLogEntry }) {
 				<Fields
 					rows={[
 						[t("callLog.detail.duration"), format.ms(measured.durationMs)],
-						[t("callLog.detail.server"), `${measured.server.profile} · ${measured.server.transport} · pid ${measured.server.pid}`],
+						[t("callLog.detail.server"), t("callLog.detail.serverValue", { profile: measured.server.profile, transport: measured.server.transport, pid: measured.server.pid })],
 						[
 							t("callLog.detail.target"),
 							measured.target ? `${measured.target.branch} @ ${measured.target.head.slice(0, 12)}` : t("callLog.detail.noTarget"),
 						],
 						...(measured.target ? [[t("callLog.detail.worktree"), measured.target.worktree] as [string, string]] : []),
-						...request.map(([key, value]) => [key, Array.isArray(value) ? value.join("\n") : String(value)] as [string, string]),
+						...request.map(([key, value]) => [REQUEST_FIELD_TEXT[key] ? t(REQUEST_FIELD_TEXT[key]) : key, fieldValue(value, t)] as [string, string]),
 						...(measured.approval ? [[t("callLog.detail.approval"), measured.approval.commit] as [string, string]] : []),
 					]}
 				/>
@@ -283,8 +304,8 @@ function CallLogDetail({ entry }: { entry: CallLogEntry }) {
 						[t("callLog.detail.clientInfo"), declared.clientInfo ? `${declared.clientInfo.name} ${declared.clientInfo.version}` : "—"],
 						...(declared.activity
 							? [
-									["activity.agent", declared.activity.agent] as [string, string],
-									["activity.sessionRef", declared.activity.sessionRef] as [string, string],
+									[t("callLog.field.agent"), declared.activity.agent] as [string, string],
+									[t("callLog.field.sessionRef"), declared.activity.sessionRef] as [string, string],
 								]
 							: []),
 					]}

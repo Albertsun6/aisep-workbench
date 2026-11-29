@@ -428,6 +428,29 @@ describe("AisepWorkbenchPage approval states (§2, T31)", () => {
 		);
 		expect(within(gates).getByTitle(`${M}quotation`).textContent).toBe("报价单");
 	});
+
+	it("joins branch names the way the app's language writes a list", async () => {
+		await act(() => appI18n.changeLanguage("zh-CN"));
+		const zh = aisepCatalogs["zh-CN"];
+		const { client } = diffingClient({
+			query: (sparql, target) =>
+				sparql !== APPROVED_QUERY
+					? fixtureClient.query(sparql)
+					: target?.ref?.startsWith("feat/ok-")
+						? Promise.resolve(approvedOnBranch as QueryResult)
+						: Promise.reject(new Error("socket hang up")),
+		});
+		renderPage(client, fakeSessions(["feat/ok-a", "feat/ok-b", "feat/x", "feat/y", "feat/z"].map(branchRow)));
+		const gates = screen.getByRole("region", { name: zh["section.gates.title"] });
+		await vi.waitFor(() =>
+			expect(within(gates).getByTitle(`${M}quotation`)).toHaveTextContent(
+				zh["section.gates.approvedOnBranch"].replace("{{branch}}", "feat/ok-a和feat/ok-b"),
+			),
+		);
+		expect(await within(gates).findByRole("alert")).toHaveTextContent(
+			zh["section.gates.branchMarksUnknown"].replace("{{branches}}", "feat/x、feat/y和feat/z"),
+		);
+	});
 });
 
 describe("AisepWorkbenchPage open-violation badge (§8 step 4b)", () => {
@@ -594,8 +617,8 @@ describe("AisepWorkbenchPage gate entries (model_branches, §5.11)", () => {
 			fail = true;
 			await act(() => vi.advanceTimersByTimeAsync(GATE_BRANCHES_REFRESH_MS));
 			const alert = await within(region()).findByText(en["section.gates.branches.refreshFailed"]);
-			// Same wording as the gate page's errors: message (and hint), no code in front.
-			expect(alert).toHaveAttribute("title", "boom");
+			// Same wording as the gate page's errors, with the original words.
+			expect(alert).toHaveAttribute("title", expect.stringContaining("boom"));
 			expect(within(await list()).getAllByRole("link")).toHaveLength(3);
 			expect(within(region()).queryByText(en["section.gates.branches.error"])).toBeNull();
 		} finally {
@@ -729,7 +752,7 @@ describe("AisepWorkbenchPage gate entries (model_branches, §5.11)", () => {
 		const { client } = branchClient(() => Promise.reject(new Error("unknown tool")));
 		renderPage(client);
 		const alert = await within(region()).findByText(en["section.gates.branches.error"]);
-		expect(alert).toHaveAttribute("title", "unknown tool");
+		expect(alert).toHaveAttribute("title", expect.stringContaining("unknown tool"));
 		expect(within(region()).queryByRole("list", { name: en["section.gates.branches.title"] })).toBeNull();
 		// The pending elements still load.
 		expect(await within(region()).findByText("Total: 24")).toBeInTheDocument();

@@ -295,7 +295,7 @@ describe("AisepViewsPage viewer", () => {
 		renderPage();
 		await open(/Layered Viewpoint/);
 		await userEvent.click(await screen.findByRole("button", { name: en["views.download"] }));
-		expect(await screen.findByRole("alert")).toHaveTextContent("Could not save the SVG: disk full");
+		expect(await screen.findByRole("alert")).toHaveTextContent(`Could not save the SVG: ${en["error.unexpected"]}Details: disk full`);
 	});
 
 	it("does not re-encode the SVG while it is dragged", async () => {
@@ -419,7 +419,7 @@ describe("AisepViewsPage viewer", () => {
 		renderPage(liveClient({ renderView: async () => Promise.reject(error) }));
 		await open(/Layered Viewpoint/);
 		const alert = await screen.findByRole("alert");
-		expect(alert).toHaveTextContent("Could not draw this view: 没有 ArchiMate 视点 'Nope'");
+		expect(alert).toHaveTextContent(`Could not draw this view: ${en["error.code.INVALID_ARGUMENT"]}Details: 没有 ArchiMate 视点 'Nope'`);
 		expect(alert).not.toHaveTextContent(en["views.rendererUnavailable"]);
 	});
 });
