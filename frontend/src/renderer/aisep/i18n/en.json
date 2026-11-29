@@ -176,6 +176,7 @@
 	"callLog.file.before": "Before",
 	"callLog.file.after": "After",
 	"callLog.file.new": "(new)",
+	"callLog.file.deleted": "(deleted)",
 	"actions.title": "Actions",
 	"actions.readOnly": "Read-only: the action catalogue merged into main. Actions are run by an AI through MCP; this page has no run button.",
 	"actions.unconnected": "The workbench profile does not list model_list_actions yet. Below is a sample recorded on aisep main, which may differ from the server's current catalogue.",

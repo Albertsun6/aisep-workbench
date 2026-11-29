@@ -176,6 +176,7 @@
 	"callLog.file.before": "改前",
 	"callLog.file.after": "改后",
 	"callLog.file.new": "（新建）",
+	"callLog.file.deleted": "（已删除）",
 	"actions.title": "动作",
 	"actions.readOnly": "只读：列出已合入主分支的动作目录。动作由 AI 经 MCP 执行，本页不提供执行按钮。",
 	"actions.unconnected": "工作台画像还没有 model_list_actions，下面是在 aisep main 上实跑录下的示例，不一定是服务当前的目录。",

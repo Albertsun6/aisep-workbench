@@ -176,6 +176,7 @@
 	"callLog.file.before": "変更前",
 	"callLog.file.after": "変更後",
 	"callLog.file.new": "(新規)",
+	"callLog.file.deleted": "(削除)",
 	"actions.title": "アクション",
 	"actions.readOnly": "読み取り専用:main にマージ済みのアクションカタログです。アクションは AI が MCP 経由で実行し、このページに実行ボタンはありません。",
 	"actions.unconnected": "ワークベンチのプロファイルにはまだ model_list_actions がありません。以下は aisep main で記録したサンプルで、サーバーの現在のカタログとは異なる場合があります。",

@@ -176,6 +176,7 @@
 	"callLog.file.before": "Antes",
 	"callLog.file.after": "Después",
 	"callLog.file.new": "(nuevo)",
+	"callLog.file.deleted": "(eliminado)",
 	"actions.title": "Acciones",
 	"actions.readOnly": "Solo lectura: el catálogo de acciones fusionado en main. Las acciones las ejecuta una IA por MCP; esta página no tiene botón de ejecutar.",
 	"actions.unconnected": "El perfil del workbench aún no incluye model_list_actions. Abajo hay un ejemplo grabado en aisep main, que puede diferir del catálogo actual del servidor.",

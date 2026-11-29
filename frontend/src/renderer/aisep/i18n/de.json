@@ -176,6 +176,7 @@
 	"callLog.file.before": "Vorher",
 	"callLog.file.after": "Nachher",
 	"callLog.file.new": "(neu)",
+	"callLog.file.deleted": "(gelöscht)",
 	"actions.title": "Aktionen",
 	"actions.readOnly": "Nur lesen: der in main gemergte Aktionskatalog. Aktionen führt eine KI über MCP aus; diese Seite hat keine Ausführen-Schaltfläche.",
 	"actions.unconnected": "Das Workbench-Profil enthält model_list_actions noch nicht. Unten ein auf aisep main aufgezeichnetes Beispiel, das vom aktuellen Katalog des Servers abweichen kann.",

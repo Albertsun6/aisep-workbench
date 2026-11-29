@@ -401,6 +401,7 @@ describe("layout editing: saving (view_set_layout, design §3.1)", () => {
 		["dirty-worktree", { paths: ["x.ttl"] }, en["views.layout.rejected.dirty"]],
 		["index-flags", {}, en["views.layout.rejected.dirty"]],
 		["disk-differs-from-tip", {}, en["views.layout.rejected.dirty"]],
+		["protected-branch", {}, en["views.layout.readOnly.main"]],
 		["approved-after-merge-base", { paths: [], commits: [] }, en["views.layout.rejected.approved"]],
 		["layout-occludes-member", { iris: [`${M}buyer`, `${M}quoteApp`] }, "buyer is mostly covered by quoteApp; move it away, then save."],
 		[
@@ -411,7 +412,7 @@ describe("layout editing: saving (view_set_layout, design §3.1)", () => {
 		["layout-too-sparse", { iris: [`${M}buyer`] }, "buyer is too far from the other boxes to read when zoomed out; move it closer."],
 	];
 	it.each(refusals)("explains a %s refusal and keeps the draft", async (reason, details, message) => {
-		const code = reason.startsWith("layout-") || reason === "approved-after-merge-base" ? "WRITE_REJECTED" : "DIRTY_WORKTREE";
+		const code = reason === "protected-branch" ? "INVALID_ARGUMENT" : reason.startsWith("layout-") || reason === "approved-after-merge-base" ? "WRITE_REJECTED" : "DIRTY_WORKTREE";
 		const { client } = stub(async () => Promise.reject(new AisepToolError(code, "refused", false, undefined, { reason, ...details })));
 		await startEditing(client);
 		drag(box("quoteApp"), 40, 0);

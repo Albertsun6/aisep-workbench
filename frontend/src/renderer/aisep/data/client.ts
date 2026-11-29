@@ -270,7 +270,8 @@ export interface CallLogEntry {
 		outcome: string;
 		/** null when the call was refused before a repository was resolved. */
 		target: { worktree: string; branch: string; head: Sha } | null;
-		files: { path: string; before: string | null; after: string }[];
+		/** before: null for a new file; after: null for a deleted one (view_set_layout with `layout: null`). */
+		files: { path: string; before: string | null; after: string | null }[];
 		/** governance_record_approval only. */
 		approval?: { commit: Sha; activity: Iri | null };
 	};

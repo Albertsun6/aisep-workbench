@@ -176,6 +176,7 @@
 	"callLog.file.before": "변경 전",
 	"callLog.file.after": "변경 후",
 	"callLog.file.new": "(신규)",
+	"callLog.file.deleted": "(삭제됨)",
 	"actions.title": "액션",
 	"actions.readOnly": "읽기 전용: main에 병합된 액션 카탈로그입니다. 액션은 AI가 MCP를 통해 실행하며 이 페이지에는 실행 버튼이 없습니다.",
 	"actions.unconnected": "워크벤치 프로필에 아직 model_list_actions가 없습니다. 아래는 aisep main에서 기록한 샘플로, 서버의 현재 카탈로그와 다를 수 있습니다.",

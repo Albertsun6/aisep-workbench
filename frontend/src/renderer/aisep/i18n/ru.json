@@ -176,6 +176,7 @@
 	"callLog.file.before": "До",
 	"callLog.file.after": "После",
 	"callLog.file.new": "(новый)",
+	"callLog.file.deleted": "(удалён)",
 	"actions.title": "Действия",
 	"actions.readOnly": "Только чтение: каталог действий, влитый в main. Действия выполняет ИИ через MCP; на этой странице нет кнопки запуска.",
 	"actions.unconnected": "Профиль workbench ещё не содержит model_list_actions. Ниже пример, записанный на aisep main; он может отличаться от текущего каталога сервера.",
