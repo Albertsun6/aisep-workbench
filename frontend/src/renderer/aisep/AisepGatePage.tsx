@@ -8,7 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageTopbar, PageTopbarTitle } from "../components/PageTopbar";
-import { APPROVAL_STAGE_TEXT, AisepApprovalProgress, aisepErrorMessage, approvalProgressKey } from "./AisepApprovalProgress";
+import { APPROVAL_STAGE_TEXT, AisepApprovalProgress, AisepErrorText, approvalProgressKey } from "./AisepApprovalProgress";
 import { DEFAULT_MAIN_REF, approvalCoverage, approvalProgress, coveringRecords, isCovered } from "./data/approval-progress";
 import { iriModel } from "./AisepViewComparePage";
 import { modelClient, releaseCommitPrefix } from "./AisepWorkbenchPage";
@@ -24,12 +24,13 @@ import {
 	type DiffItem,
 	type DiffKind,
 	type DiffResult,
+	type Finding,
 	type GateId,
 	type Iri,
 	type QueryResult,
 } from "./data/client";
-import { shouldRetryAisep } from "./data/mcp-client";
-import { useAisepT, type AisepMessageKey } from "./i18n";
+import { McpProtocolError, shouldRetryAisep } from "./data/mcp-client";
+import { useAisepList, useAisepT, type AisepMessageKey } from "./i18n";
 
 /**
  * §5.9 approvedBy: an existing arch:Stakeholder that is not an aisep:AIAgent (AI cannot approve). The page offers only
@@ -145,6 +146,12 @@ export function approvalMutationKey(branch: string, commit: string) {
 	return ["aisep", "approval", branch, commit] as const;
 }
 
+const SEVERITY_TEXT: Record<Finding["severity"], AisepMessageKey> = {
+	Violation: "gate.severity.Violation",
+	Warning: "gate.severity.Warning",
+	Info: "gate.severity.Info",
+};
+
 const CHANGE_TEXT: Record<Change, AisepMessageKey> = {
 	added: "gate.change.added",
 	modified: "gate.change.modified",
@@ -207,7 +214,7 @@ export function AisepGatePage({ branch, client = modelClient }: { branch: string
 					{diff.isLoading ? (
 						<p role="status" className="text-xs text-muted-foreground">{t("section.loading")}</p>
 					) : diff.isError ? (
-						<p role="alert" className="text-xs text-destructive">{t("gate.error", { message: aisepErrorMessage(diff.error) })}</p>
+						<p role="alert" className="text-xs text-destructive"><AisepErrorText k="gate.error" error={diff.error} /></p>
 					) : diff.data && head ? (
 						<>
 							<p className="font-mono text-caption text-muted-foreground">
@@ -331,7 +338,7 @@ function CheckSection({ client, commit }: { client: AisepModelClient; commit: st
 			{gate.isLoading ? (
 				<p role="status" className="text-xs text-muted-foreground">{t("section.loading")}</p>
 			) : gate.isError ? (
-				<p role="alert" className="text-xs text-destructive">{t("gate.error", { message: aisepErrorMessage(gate.error) })}</p>
+				<p role="alert" className="text-xs text-destructive"><AisepErrorText k="gate.error" error={gate.error} /></p>
 			) : gate.data ? (
 				<>
 					<p className="text-xs">
@@ -353,7 +360,7 @@ function CheckSection({ client, commit }: { client: AisepModelClient; commit: st
 									key={`${finding.focus}-${index}`}
 									className={finding.severity === "Violation" ? "break-words text-destructive" : "break-words text-muted-foreground"}
 								>
-									[{finding.severity}] {finding.layer} {finding.message}
+									[{t(SEVERITY_TEXT[finding.severity])}] {finding.layer} {finding.message}
 								</li>
 							))}
 						</ul>
@@ -387,6 +394,7 @@ function ApprovalSection({
 	commit: string;
 }) {
 	const t = useAisepT();
+	const list = useAisepList();
 	const queryClient = useQueryClient();
 	const release = releaseCommitPrefix(branch) !== undefined;
 	const notApprovable = useQuery({
@@ -536,7 +544,7 @@ function ApprovalSection({
 		return (
 			<GateSection titleKey="gate.approval.title">
 				<p role="alert" className="text-xs text-destructive">
-					{t("gate.approval.approvedModelsFailed", { message: aisepErrorMessage(approvedOnMain.error) })}
+					<AisepErrorText k="gate.approval.approvedModelsFailed" error={approvedOnMain.error} />
 				</p>
 			</GateSection>
 		);
@@ -545,7 +553,7 @@ function ApprovalSection({
 		return (
 			<GateSection titleKey="gate.approval.title">
 				<p role="alert" className="text-xs text-destructive">
-					{t("gate.approval.notApprovableFailed", { message: aisepErrorMessage(notApprovable.error) })}
+					<AisepErrorText k="gate.approval.notApprovableFailed" error={notApprovable.error} />
 				</p>
 			</GateSection>
 		);
@@ -561,7 +569,7 @@ function ApprovalSection({
 		return (
 			<GateSection titleKey="gate.approval.title">
 				<p role="alert" className="text-xs text-destructive">
-					{t("gate.approval.releaseApproversFailed", { message: aisepErrorMessage(approvers.error) })}
+					<AisepErrorText k="gate.approval.releaseApproversFailed" error={approvers.error} />
 				</p>
 			</GateSection>
 		);
@@ -687,7 +695,7 @@ function ApprovalSection({
 			{gateFailed ? <p className="text-xs text-destructive">{t("gate.approval.gateFailed")}</p> : null}
 			{covered && coverage.data ? (
 				<p role="note" className="text-xs text-warning">
-					{t("gate.approval.alreadyCovered", { records: coveringRecords(coverage.data, gate, approves).map(localName).join(", ") })}
+					{t("gate.approval.alreadyCovered", { records: list(coveringRecords(coverage.data, gate, approves).map(localName)) })}
 				</p>
 			) : null}
 			{needsConfirm && !recorded ? (
@@ -731,7 +739,12 @@ function ApprovalSection({
 				<p role="alert" className="text-xs text-destructive">
 					{failure instanceof AisepToolError && failure.code === "STALE_HEAD"
 						? t("gate.approval.staleHead")
-						: t("gate.approval.failed", { message: aisepErrorMessage(failure) })}
+						: failure instanceof AisepToolError || failure instanceof McpProtocolError ? (
+							<AisepErrorText k="gate.approval.failed" error={failure} />
+						) : (
+							// The page's own throw (releaseStale): already in the app's language.
+							t("gate.approval.failed", { message: failure.message })
+						)}
 				</p>
 			) : null}
 		</GateSection>

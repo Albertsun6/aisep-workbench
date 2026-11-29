@@ -62,7 +62,7 @@ describe("AisepCallLogPage", () => {
 		expect(await screen.findByText(en["sample.badge"])).toHaveAttribute("role", "status");
 		expect(screen.getByText(en["callLog.unconnected"])).toBeInTheDocument();
 		expect(rows()).toHaveLength(3);
-		expect(screen.getByText("ok")).toBeInTheDocument();
+		expect(screen.getByText(en["callLog.outcome.ok"])).toBeInTheDocument();
 		expect(screen.getByText("PRECONDITION_FAILED")).toBeInTheDocument();
 		expect(screen.getByText("UNKNOWN_TOOL")).toBeInTheDocument();
 		// No older page for the sample: it is the whole log.
@@ -109,7 +109,7 @@ describe("AisepCallLogPage", () => {
 
 	it("shows live data without the sample notice", async () => {
 		renderPage(clientWith(async () => live(CALL_LOG_SAMPLE.items.slice(0, 1))).client);
-		expect(await screen.findByText("ok")).toBeInTheDocument();
+		expect(await screen.findByText(en["callLog.outcome.ok"])).toBeInTheDocument();
 		expect(screen.queryByText(en["sample.badge"])).toBeNull();
 		expect(screen.queryByText(en["callLog.unconnected"])).toBeNull();
 		expect(rows()).toHaveLength(1);
@@ -174,7 +174,7 @@ describe("AisepCallLogPage", () => {
 		await screen.findByText("PRECONDITION_FAILED");
 		await choose(en["callLog.filter.outcome"], en["callLog.filter.rejected"]);
 		await waitFor(() => expect(rows()).toHaveLength(2));
-		expect(screen.queryByText("ok")).toBeNull();
+		expect(screen.queryByText(en["callLog.outcome.ok"])).toBeNull();
 		await choose(en["callLog.filter.tool"], "governance_record_approval");
 		await waitFor(() => expect(rows()).toHaveLength(1));
 		expect(screen.getByText("UNKNOWN_TOOL")).toBeInTheDocument();
@@ -194,6 +194,21 @@ describe("AisepCallLogPage", () => {
 		expect(screen.getByText("register-acceptance-criterion", { selector: "dd" })).toBeInTheDocument();
 		await userEvent.click(toggles[0]);
 		expect(screen.queryByRole("heading", { name: en["callLog.detail.measured"] })).toBeNull();
+	});
+
+	it("names outcomes, request fields and yes/no in the app's language, and keeps the code and an unknown field as they are", async () => {
+		await act(() => appI18n.changeLanguage("zh-CN"));
+		const entry = structuredClone(CALL_LOG_SAMPLE.items[1]);
+		Object.assign(entry.measured.request, { newField: 7 });
+		entry.declared.activity = { agent: "https://aisep.example/a", sessionRef: "s-1" };
+		renderPage(clientWith(async () => live([entry])).client);
+		const row = (await screen.findByText("PRECONDITION_FAILED")).closest("tr") as HTMLElement;
+		expect(within(row).getByText("被拒")).toBeInTheDocument();
+		await userEvent.click(within(row).getByRole("button"));
+		const terms = screen.getAllByRole("term").map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
+		expect(terms).toEqual(expect.arrayContaining([["预演", "否"], ["代理", "https://aisep.example/a"], ["会话", "s-1"], ["newField", "7"]]));
+		expect(terms.map(([term]) => term).filter((term) => /^(dryRun|argsSha256|activity\.)/.test(term ?? ""))).toEqual([]);
+		expect(terms.find(([term]) => term === "服务进程")?.[1]).toBe("agent · stdio · 进程号 51234");
 	});
 
 	it("says a deleted file is deleted, instead of failing on its missing hash", async () => {

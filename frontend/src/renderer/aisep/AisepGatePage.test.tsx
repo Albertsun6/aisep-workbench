@@ -19,6 +19,7 @@ import {
 } from "./data/client";
 import { APPROVAL_COVERAGE_QUERY, APPROVAL_RECORDS_QUERY } from "./data/approval-progress";
 import { fixtureClient } from "./data/fixture-client";
+import { McpProtocolError } from "./data/mcp-client";
 import staleHead from "./data/fixtures/error-stale-head.json";
 import gateApproval from "./data/fixtures/gate-approval.json";
 import gateApprovers from "./data/fixtures/gate-approvers.json";
@@ -236,6 +237,14 @@ describe("AisepGatePage", () => {
 		expect(calls.approve[0].decision).toBe("Rejected");
 	});
 
+	it("names a finding's severity in the app's language", async () => {
+		await act(() => appI18n.changeLanguage("de"));
+		renderGate(gateClient().client);
+		const check = await screen.findByRole("region", { name: aisepCatalogs.de["gate.check.title"] });
+		expect(await within(check).findByText(/^\[Warnung\] L2 /)).toBeInTheDocument();
+		expect(within(check).queryByText(/^\[(Violation|Warning|Info)\]/)).toBeNull();
+	});
+
 	it("tells the user to refresh when the branch moved on (STALE_HEAD)", async () => {
 		const e = staleHead as { code: string; message: string; hint?: string; retryable: boolean; details?: Record<string, unknown> };
 		const { client, calls } = gateClient({
@@ -253,6 +262,25 @@ describe("AisepGatePage", () => {
 		expect(approve).toBeEnabled();
 		await userEvent.click(approve);
 		await waitFor(() => expect(calls.approve).toHaveLength(2));
+	});
+
+	it.each([
+		["WRITE_REJECTED", "zh-CN", new AisepToolError("WRITE_REJECTED", "server words", false)],
+		["GATE_FAILED", "de", new AisepToolError("GATE_FAILED", "server words", false)],
+		["TIMEOUT", "de", new McpProtocolError("server words", 0, undefined, true)],
+	] as const)("says what a failed write (%s) means in %s, with the server's words only as the detail", async (code, locale, error) => {
+		const { client } = gateClient({ recordApproval: () => Promise.reject(error) });
+		renderGate(client);
+		const approval = await screen.findByRole("region", { name: en["gate.approval.title"] });
+		await chooseApprover(approval, "评审人");
+		const approve = within(approval).getByRole("button", { name: en["gate.approval.approve"] });
+		await waitFor(() => expect(approve).toBeEnabled());
+		await act(() => appI18n.changeLanguage(locale));
+		await userEvent.click(approve);
+		const alert = await within(approval).findByRole("alert");
+		const text = aisepCatalogs[locale];
+		expect(alert.firstChild?.textContent).toBe(text["gate.approval.failed"].replace("{{message}}", text[`error.code.${code}`]));
+		expect(alert.lastElementChild?.textContent).toBe(text["error.detail"].replace("{{detail}}", "server words"));
 	});
 
 	it("announces writing, failed and recorded from a status region that is there before the first click (WCAG 4.1.3)", async () => {
@@ -669,6 +697,22 @@ describe("repeat approval guard: same selection", () => {
 		expect(await within(approval).findByText(en["gate.approval.alreadyCovered"].replace("{{records}}", ARCH_RECORD.slice(M.length)))).toBeInTheDocument();
 		expect(within(approval).queryByText(new RegExp(OTHER_RECORD.slice(M.length)))).toBeNull();
 		expect(approve).toBeDisabled();
+	});
+
+	it("joins the covering records the way the app's language writes a list", async () => {
+		const SECOND = `${M}approval-20261121000003-architecture-bbbbbbb`;
+		const { client } = guardClient(
+			[{ [ARCH_RECORD]: APPROVED, [SECOND]: APPROVED }, { [ARCH_RECORD]: APPROVED }, {}],
+			{ [ARCH_RECORD]: ["GateArchitecture", [QUOTATION_LINE]], [SECOND]: ["GateArchitecture", [QUOTATION_LINE]] },
+		);
+		renderGate(client);
+		const { approval } = await readyApproval();
+		await act(() => appI18n.changeLanguage("zh-CN"));
+		const [a, b] = [ARCH_RECORD, SECOND].map((iri) => iri.slice(M.length));
+		const note = aisepCatalogs["zh-CN"]["gate.approval.alreadyCovered"];
+		expect(
+			await within(approval).findByText((text) => [`${a}和${b}`, `${b}和${a}`].some((names) => text === note.replace("{{records}}", names))),
+		).toBeInTheDocument();
 	});
 });
 
@@ -1285,6 +1329,8 @@ describe("AisepGatePage on a release approval branch", () => {
 		await userEvent.click(approve);
 		const stale = en["gate.approval.releaseStale"].replace("{{commit}}", head.slice(0, 7)).replace("{{main}}", OTHER.slice(0, 7));
 		expect((await within(approval).findAllByText(stale, { exact: false })).length).toBeGreaterThan(0);
+		// The page's own words, already in the app's language: shown as they are, not as an unexpected error.
+		expect(await within(approval).findByText(en["gate.approval.failed"].replace("{{message}}", stale))).toBeInTheDocument();
 		expect(calls.approve).toHaveLength(0);
 	});
 

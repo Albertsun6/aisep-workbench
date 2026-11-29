@@ -83,7 +83,9 @@ describe("AisepBpmnViewer", () => {
 	it("shows the viewer's import error", async () => {
 		viewer.fail = new Error("unparsable content <x> detected");
 		render(<AisepBpmnViewer xml="<x/>" title="坏流程" t={t} />);
-		expect(await screen.findByRole("alert")).toHaveTextContent("The BPMN viewer could not show this process: unparsable content");
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"The BPMN viewer could not show this process: Something unexpected went wrong.Details: unparsable content <x> detected",
+		);
 	});
 
 	it("uses the bpmn-js viewer, not the modeler, and never hides the bpmn.io watermark (license)", () => {

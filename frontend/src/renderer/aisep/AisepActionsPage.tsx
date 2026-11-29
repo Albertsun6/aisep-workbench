@@ -5,7 +5,7 @@ import { AlertTriangle, Zap } from "@/components/app-icons";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageTopbar, PageTopbarTitle } from "../components/PageTopbar";
-import { aisepErrorMessage } from "./AisepApprovalProgress";
+import { AisepErrorText } from "./AisepApprovalProgress";
 import { modelClient } from "./AisepWorkbenchPage";
 import type { ActionDefinition, AisepModelClient, InvalidActionDefinition } from "./data/client";
 import { shouldRetryAisep } from "./data/mcp-client";
@@ -50,7 +50,7 @@ export function AisepActionsPage({ client = modelClient }: { client?: AisepModel
 					{catalog.isLoading ? (
 						<p role="status" className="text-xs text-muted-foreground">{t("section.loading")}</p>
 					) : catalog.isError ? (
-						<p role="alert" className="text-xs text-destructive">{t("gate.error", { message: aisepErrorMessage(catalog.error) })}</p>
+						<p role="alert" className="text-xs text-destructive"><AisepErrorText k="gate.error" error={catalog.error} /></p>
 					) : catalog.data ? (
 						<>
 							<p className="text-caption text-muted-foreground">{t(catalog.data.sample ? "actions.sourceSample" : "actions.source", { version: catalog.data.data.catalogVersion })}</p>
