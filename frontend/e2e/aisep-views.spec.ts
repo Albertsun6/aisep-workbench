@@ -73,7 +73,7 @@ test("aisep: views page draws a BPMN process with bpmn-js, read-only, watermark 
 	await procurement.getByRole("button", { name: /BPMN 流程：报价审批流程/ }).click();
 
 	const canvas = page.getByTestId("aisep-bpmn-viewer");
-	await expect(canvas).toHaveAccessibleName("BPMN 流程图（只读）: 报价审批流程");
+	await expect(canvas).toHaveAccessibleName("BPMN 流程图（只读）：报价审批流程");
 	// Every flow node and sequence flow of the recorded XML is on the canvas: 6 + 6, plus the process root.
 	const fixture = JSON.parse(readFileSync("src/renderer/aisep/data/fixtures/view-procurement-bpmn-quote-approval.json", "utf8")) as {
 		content: string;
