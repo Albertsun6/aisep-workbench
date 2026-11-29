@@ -159,7 +159,7 @@ describe("AisepViewComparePage", () => {
 	});
 
 	it("says it is loading, then drawing, from regions that empty when the answer is there (WCAG 4.1.3)", async () => {
-		const { client } = compareClient();
+		const client: AisepModelClient = compareClient().client;
 		let readMembers: () => void = () => {};
 		let draw: () => void = () => {};
 		const read = new Promise<void>((resolve) => (readMembers = resolve));

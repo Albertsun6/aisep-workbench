@@ -356,7 +356,7 @@ describe("AisepGatePage", () => {
 	])("keeps the approval status region when %s (WCAG 4.1.3)", async (_, changes, failing, text) => {
 		let read: () => void = () => {};
 		const reading = new Promise<void>((resolve) => (read = resolve));
-		const { client } = gateClient({ diff: async () => changes });
+		const client: AisepModelClient = gateClient({ diff: async () => changes }).client;
 		const { query } = client;
 		client.query = async (...input) => {
 			if (input[0] === NOT_APPROVABLE_QUERY || input[0] === APPROVED_MODELS_QUERY) await reading;
