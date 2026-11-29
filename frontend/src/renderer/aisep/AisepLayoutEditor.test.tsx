@@ -18,7 +18,7 @@ import { layoutEtag } from "./data/layout";
 import { aisepCatalogs } from "./i18n";
 
 // ADR-032 P3 S4 (design §7): dragging, saving and the refusals, against view_set_layout's contract (design §3.1). The
-// aisep side is not merged yet, so the server is a hand-made stub of that contract; no fixture is recorded for it.
+// server here is a hand-made stub of that contract (layout.integration.test.ts runs the real one).
 const en = aisepCatalogs.en;
 const M = "https://aisep.example/model/procurement/";
 const VIEW = `${M}view-quote-approval-app-usage`;
@@ -342,6 +342,51 @@ describe("layout editing: saving (view_set_layout, design §3.1)", () => {
 		await userEvent.click(within(dialog).getByRole("button", { name: en["views.layout.restoreYes"] }));
 		expect(calls.set).toEqual([{ view: VIEW, branch: BRANCH, layout: null, ifMatch: ETAG }]);
 		expect(await screen.findByText(en["views.layout.saved"])).toBeInTheDocument();
+	});
+
+	const OTHER = { ...LIST.models[0].views[0], iri: `${M}view-other`, label: "另一个视图", render: { view: `${M}view-other` } };
+	const twoViews = async () => ({ ...LIST, models: [{ ...LIST.models[0], views: [...LIST.models[0].views, OTHER] }] });
+
+	/** Draws the other view and comes back: both are cached, so switching has no loading state in between. */
+	const visitBoth = async () => {
+		for (const name of [/另一个视图/, /报价审批应用使用视图/]) {
+			await userEvent.click(screen.getByRole("button", { name }));
+			await screen.findByRole("button", { name: en["views.layout.edit"] });
+		}
+	};
+
+	it("does not carry the restore confirmation over to another view", async () => {
+		const { client, calls } = stub(async (input) => ok(input));
+		client.listViews = twoViews;
+		await startEditing(client);
+		await visitBoth();
+		await userEvent.click(screen.getByRole("button", { name: en["views.layout.restoreAuto"] }));
+		expect(screen.getByRole("alertdialog", { name: en["views.layout.restoreAuto"] })).toBeInTheDocument();
+		await userEvent.click(screen.getByRole("button", { name: /另一个视图/ }));
+		expect(await screen.findByRole("button", { name: en["views.layout.restoreAuto"] })).toBeInTheDocument();
+		expect(screen.queryByRole("alertdialog")).toBeNull();
+		expect(calls.set).toEqual([]);
+	});
+
+	it("a save that returns after moving to another view neither shows there nor drops that view's draft", async () => {
+		vi.spyOn(window, "confirm").mockReturnValue(true);
+		let finish: (() => void) | undefined;
+		const { client, calls } = stub((input) => new Promise((resolve) => (finish = () => resolve(ok(input)))));
+		client.listViews = twoViews;
+		await startEditing(client);
+		await visitBoth();
+		await userEvent.click(await screen.findByRole("button", { name: en["views.layout.edit"] }));
+		drag(box("quoteApp"), 40, 0);
+		await userEvent.click(screen.getByRole("button", { name: en["views.layout.save"] }));
+		await userEvent.click(screen.getByRole("button", { name: /另一个视图/ }));
+		await userEvent.click(await screen.findByRole("button", { name: en["views.layout.edit"] }));
+		drag(box("quoteApp"), 0, 40);
+		const renders = calls.render.length;
+		finish?.();
+		await vi.waitFor(() => expect(calls.render.length).toBeGreaterThan(renders)); // the first view is redrawn
+		expect(screen.queryByText(en["views.layout.saved"])).toBeNull();
+		expect(box("quoteApp")).toHaveAttribute("data-moved", "true");
+		expect(screen.getByRole("button", { name: en["views.layout.save"] })).toBeEnabled();
 	});
 
 	it("on CONFLICT offers only 载入对方版本 and 基于对方版本重新编辑", async () => {

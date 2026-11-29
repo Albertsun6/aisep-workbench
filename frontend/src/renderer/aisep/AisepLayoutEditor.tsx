@@ -27,7 +27,8 @@ export interface LayoutDraft {
 	dirty: boolean;
 	start: (session: Omit<LayoutSession, "moves">) => void;
 	move: (iri: Iri, to: LayoutPoint) => void;
-	discard: () => void;
+	/** Drops the draft; with a key, only when the draft is that session's (a save may return after the user moved on). */
+	discard: (key?: string) => void;
 	/** The aria-live text: moves, saves, conflicts. */
 	announcement: string;
 	announce: (text: string) => void;
@@ -46,7 +47,10 @@ export function useLayoutDraft(): LayoutDraft {
 	const [session, setSession] = useState<LayoutSession>();
 	const [announcement, announce] = useState("");
 	const start = useCallback((next: Omit<LayoutSession, "moves">) => setSession({ ...next, moves: {} }), []);
-	const discard = useCallback(() => setSession(undefined), []);
+	const discard = useCallback(
+		(key?: string) => setSession((current) => (current && key !== undefined && current.key !== key ? current : undefined)),
+		[],
+	);
 	const move = useCallback((iri: Iri, to: LayoutPoint) => {
 		setSession((current) => {
 			if (!current || !(iri in current.base)) return current;
@@ -67,7 +71,7 @@ export function useLayoutDraft(): LayoutDraft {
 function rejectionMessage(error: AisepToolError, t: AisepT): string {
 	const details = error.details ?? {};
 	const reason = typeof details.reason === "string" ? details.reason : "";
-	// The IRIs a geometry refusal names (contract proposed to aisep view_set_layout: details.iris, in message order).
+	// The IRIs a geometry refusal names (view_set_layout's details.iris, in message order).
 	const iris = Array.isArray(details.iris) ? details.iris.filter((i): i is string => typeof i === "string").map(localName) : [];
 	switch (reason) {
 		case "dirty-worktree":
@@ -179,7 +183,7 @@ export function LayoutEditBar({
 		}
 	};
 	const saved = (warnings: string[]) => {
-		draft.discard();
+		draft.discard(sessionKey);
 		announce(t("views.layout.savedAnnounce"));
 		setNotice({ kind: "saved", warnings });
 		void reload();

@@ -413,6 +413,7 @@ function ViewPane({
 			</div>
 			{view.data.format !== "bpmn-xml" && selected.render.view && (!hasLayout || branches.data || branches.isError) ? (
 				<LayoutEditBar
+					key={sessionKey} // its notices and busy state belong to one view on one ref
 					client={client}
 					draft={layout}
 					sessionKey={sessionKey}
