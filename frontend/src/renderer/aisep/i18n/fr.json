@@ -202,6 +202,8 @@
 	"views.fixtureNotice": "Données d’exemple : le serveur de modèles n’est pas connecté. Ces vues ont été enregistrées sur les modèles réels.",
 	"views.fallbackNotice": "Données d’exemple : le serveur de modèles n’a pas encore les outils de vues (model_list_views). Ces vues ont été enregistrées sur les modèles réels.",
 	"views.listLabel": "Vues par modèle",
+	"views.collapseList": "Masquer la liste des vues",
+	"views.expandList": "Afficher la liste des vues",
 	"views.loading": "Chargement des vues…",
 	"views.loadError": "Impossible de charger les vues : {{message}}",
 	"views.empty": "Aucun modèle n’a encore de vue à dessiner.",
