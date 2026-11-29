@@ -21,6 +21,8 @@ import {
 	type QueryResult,
 	type RenderViewInput,
 	type RenderedView,
+	type SetLayoutInput,
+	type SetLayoutResult,
 	type Target,
 	type ViewsResult,
 } from "./client";
@@ -213,5 +215,10 @@ export class McpModelClient implements AisepModelClient {
 
 	renderView(input: RenderViewInput & Target, options?: CallOptions): Promise<RenderedView> {
 		return this.call("model_render_view", { ...input }, options);
+	}
+
+	/** `layout: null` is sent as null (delete the file): only undefined values are left out. */
+	setLayout(input: SetLayoutInput, options?: CallOptions): Promise<SetLayoutResult> {
+		return this.call("view_set_layout", { ...input }, options);
 	}
 }
