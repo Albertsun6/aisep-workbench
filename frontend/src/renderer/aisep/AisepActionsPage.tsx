@@ -33,12 +33,14 @@ export function AisepActionsPage({ client = modelClient }: { client?: AisepModel
 					</PageTopbarTitle>
 				}
 				actions={
-					catalog.data?.sample ? (
-						<Badge role="status" variant="warning">
-							<AlertTriangle aria-hidden="true" />
-							{t("sample.badge")}
-						</Badge>
-					) : null
+					<span role="status" aria-live="polite">
+						{catalog.data?.sample ? (
+							<Badge variant="warning">
+								<AlertTriangle aria-hidden="true" />
+								{t("sample.badge")}
+							</Badge>
+						) : null}
+					</span>
 				}
 			/>
 			<div className="min-h-0 flex-1 overflow-y-auto">
@@ -47,9 +49,10 @@ export function AisepActionsPage({ client = modelClient }: { client?: AisepModel
 					{catalog.data?.sample ? (
 						<p className="text-xs text-muted-foreground">{t("actions.unconnected")}</p>
 					) : null}
-					{catalog.isLoading ? (
-						<p role="status" className="text-xs text-muted-foreground">{t("section.loading")}</p>
-					) : catalog.isError ? (
+					<p role="status" aria-live="polite" className="text-xs text-muted-foreground empty:-mt-4">
+						{catalog.isLoading ? t("section.loading") : null}
+					</p>
+					{catalog.isError ? (
 						<p role="alert" className="text-xs text-destructive"><AisepErrorText k="gate.error" error={catalog.error} /></p>
 					) : catalog.data ? (
 						<>

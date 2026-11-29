@@ -15,6 +15,7 @@ vi.mock("./AisepViewComparePage", () => ({
 }));
 
 import { AisepRoot } from "./AisepRoot";
+import { aisepCatalogs } from "./i18n";
 
 afterEach(cleanup);
 
@@ -39,5 +40,16 @@ describe("AisepRoot views/compare", () => {
 
 	it("passes empty strings and no branch when the parameters are missing", () => {
 		expect(compareProps("")).toEqual({ view: "", base: "", head: "" });
+	});
+});
+
+describe("AisepRoot unknown page", () => {
+	it("has a heading, says what is wrong and links back to the workbench", () => {
+		const en = aisepCatalogs.en;
+		location.splat = "no-such-page";
+		render(<AisepRoot />);
+		expect(screen.getByRole("heading", { level: 1, name: en["page.notFoundTitle"] })).toBeInTheDocument();
+		expect(screen.getByText(en["page.notFound"])).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: en["gate.back"] })).toHaveAttribute("href", "#/aisep");
 	});
 });

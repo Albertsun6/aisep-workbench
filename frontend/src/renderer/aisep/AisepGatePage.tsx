@@ -2,7 +2,7 @@
 // main branch, the gate check on that same commit, and the one write the workbench does: record an approval.
 import { useMutation, useMutationState, useQuery, useQueryClient, type MutationState } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
-import { Workflow } from "@/components/app-icons";
+import { AlertTriangle, Workflow } from "@/components/app-icons";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -211,9 +211,10 @@ export function AisepGatePage({ branch, client = modelClient }: { branch: string
 					<a href="#/aisep" className={`${buttonVariants({ variant: "link" })} self-start text-xs`}>
 						{t("gate.back")}
 					</a>
-					{diff.isLoading ? (
-						<p role="status" className="text-xs text-muted-foreground">{t("section.loading")}</p>
-					) : diff.isError ? (
+					<p role="status" aria-live="polite" className="text-xs text-muted-foreground empty:-mt-6">
+						{diff.isLoading ? t("section.loading") : null}
+					</p>
+					{diff.isError ? (
 						<p role="alert" className="text-xs text-destructive"><AisepErrorText k="gate.error" error={diff.error} /></p>
 					) : diff.data && head ? (
 						<>
@@ -232,7 +233,22 @@ export function AisepGatePage({ branch, client = modelClient }: { branch: string
 	);
 }
 
-function GateSection({ titleKey, children }: { titleKey: AisepMessageKey; children: React.ReactNode }) {
+function GateSection({
+	titleKey,
+	status,
+	statusClassName = "text-muted-foreground",
+	children,
+}: {
+	titleKey: AisepMessageKey;
+	/**
+	 * The section's status line, below its content. A section that ever has one always passes it (null when there is
+	 * nothing to say), so that the live region stays mounted: a screen reader announces changes in a live region, not a
+	 * region that mounts with its text. While empty it takes back the section's gap.
+	 */
+	status?: React.ReactNode;
+	statusClassName?: string;
+	children?: React.ReactNode;
+}) {
 	const t = useAisepT();
 	const headingId = useId();
 	return (
@@ -241,6 +257,11 @@ function GateSection({ titleKey, children }: { titleKey: AisepMessageKey; childr
 				{t(titleKey)}
 			</h2>
 			{children}
+			{status === undefined ? null : (
+				<p role="status" aria-live="polite" className={`text-xs empty:-mt-2 ${statusClassName}`}>
+					{status}
+				</p>
+			)}
 		</section>
 	);
 }
@@ -335,37 +356,41 @@ function CheckSection({ client, commit }: { client: AisepModelClient; commit: st
 	const gate = useGateCheck(client, commit);
 	return (
 		<GateSection titleKey="gate.check.title">
-			{gate.isLoading ? (
-				<p role="status" className="text-xs text-muted-foreground">{t("section.loading")}</p>
-			) : gate.isError ? (
-				<p role="alert" className="text-xs text-destructive"><AisepErrorText k="gate.error" error={gate.error} /></p>
-			) : gate.data ? (
-				<>
-					<p className="text-xs">
+			{/* Mounted throughout: the result arrives long after the page, and a screen reader hears it change here. */}
+			<p role="status" aria-live="polite" className="text-xs text-muted-foreground empty:-mt-2">
+				{gate.isLoading ? (
+					t("section.loading")
+				) : gate.data && !gate.isError ? (
+					<>
 						<span className={gate.data.result === "PASS" ? "font-medium text-success" : "font-medium text-destructive"}>
 							{t(gate.data.result === "PASS" ? "gate.check.pass" : "gate.check.fail")}
 						</span>{" "}
-						<span className="tabular-nums text-muted-foreground">
+						<span className="tabular-nums">
 							{t("gate.check.summary", {
 								violations: gate.data.summary.violations,
 								warnings: gate.data.summary.warnings,
 								infos: gate.data.summary.infos,
 							})}
 						</span>
-					</p>
-					{gate.data.findings.length ? (
-						<ul className="flex flex-col gap-1 text-xs">
-							{gate.data.findings.map((finding, index) => (
-								<li
-									key={`${finding.focus}-${index}`}
-									className={finding.severity === "Violation" ? "break-words text-destructive" : "break-words text-muted-foreground"}
-								>
-									[{t(SEVERITY_TEXT[finding.severity])}] {finding.layer} {finding.message}
-								</li>
-							))}
-						</ul>
-					) : null}
-				</>
+					</>
+				) : null}
+			</p>
+			{gate.isError ? (
+				<p role="alert" className="text-xs text-destructive"><AisepErrorText k="gate.error" error={gate.error} /></p>
+			) : gate.data?.findings.length ? (
+				<ul className="flex flex-col gap-1 text-xs">
+					{gate.data.findings.map((finding, index) => (
+						<li
+							key={`${finding.focus}-${index}`}
+							className={finding.severity === "Violation" ? "break-words text-destructive" : "break-words text-muted-foreground"}
+						>
+							{finding.severity === "Violation" ? (
+								<AlertTriangle className="mr-1 inline size-icon-sm align-text-bottom" aria-hidden="true" />
+							) : null}
+							[{t(SEVERITY_TEXT[finding.severity])}] {finding.layer} {finding.message}
+						</li>
+					))}
+				</ul>
 			) : null}
 		</GateSection>
 	);
@@ -542,7 +567,7 @@ function ApprovalSection({
 	// an approval of the elements alone would then fail the merge check.
 	if (!release && approvedOnMain.isError) {
 		return (
-			<GateSection titleKey="gate.approval.title">
+			<GateSection titleKey="gate.approval.title" status={null}>
 				<p role="alert" className="text-xs text-destructive">
 					<AisepErrorText k="gate.approval.approvedModelsFailed" error={approvedOnMain.error} />
 				</p>
@@ -551,7 +576,7 @@ function ApprovalSection({
 	}
 	if (notApprovable.isError) {
 		return (
-			<GateSection titleKey="gate.approval.title">
+			<GateSection titleKey="gate.approval.title" status={null}>
 				<p role="alert" className="text-xs text-destructive">
 					<AisepErrorText k="gate.approval.notApprovableFailed" error={notApprovable.error} />
 				</p>
@@ -560,14 +585,12 @@ function ApprovalSection({
 	}
 	if (notApprovable.isLoading) {
 		return (
-			<GateSection titleKey="gate.approval.title">
-				<p role="status" className="text-xs text-muted-foreground">{t("section.loading")}</p>
-			</GateSection>
+			<GateSection titleKey="gate.approval.title" status={t("section.loading")} />
 		);
 	}
 	if (release && approvers.isError) {
 		return (
-			<GateSection titleKey="gate.approval.title">
+			<GateSection titleKey="gate.approval.title" status={null}>
 				<p role="alert" className="text-xs text-destructive">
 					<AisepErrorText k="gate.approval.releaseApproversFailed" error={approvers.error} />
 				</p>
@@ -576,21 +599,17 @@ function ApprovalSection({
 	}
 	if (release && approvers.isLoading) {
 		return (
-			<GateSection titleKey="gate.approval.title">
-				<p role="status" className="text-xs text-muted-foreground">{t("section.loading")}</p>
-			</GateSection>
+			<GateSection titleKey="gate.approval.title" status={t("section.loading")} />
 		);
 	}
 	if (models.length === 0 && !release && approvedOnMain.isPending) {
 		return (
-			<GateSection titleKey="gate.approval.title">
-				<p role="status" className="text-xs text-muted-foreground">{t("section.loading")}</p>
-			</GateSection>
+			<GateSection titleKey="gate.approval.title" status={t("section.loading")} />
 		);
 	}
 	if (models.length === 0) {
 		return (
-			<GateSection titleKey="gate.approval.title">
+			<GateSection titleKey="gate.approval.title" status={null}>
 				<p className="text-xs text-muted-foreground">{t("gate.approval.none")}</p>
 			</GateSection>
 		);
@@ -617,8 +636,23 @@ function ApprovalSection({
 		(release || !approvedOnMain.isPending) &&
 		(!needsConfirm || confirmedRepeat) &&
 		!releaseBlocked;
+	// A failure is an alert of its own and leaves the status line empty, so it is not read twice.
+	const status = writing
+		? t("gate.approval.writing")
+		: recorded
+			? t(recorded.duplicate ? "gate.approval.duplicate" : "gate.approval.recorded", {
+					record: localName(recorded.approval.iri),
+					commit: recorded.commit.slice(0, 7),
+				})
+			: release && mainHead.isLoading
+				? t("section.loading")
+				: null;
 	return (
-		<GateSection titleKey="gate.approval.title">
+		<GateSection
+			titleKey="gate.approval.title"
+			status={status}
+			statusClassName={!writing && recorded ? "text-success" : undefined}
+		>
 			<div className="flex flex-wrap items-end gap-3 text-xs">
 				{release || models.length > 1 ? (
 					<LabeledSelect label={t("gate.approval.model")} value={model} onValueChange={setModel}
@@ -689,8 +723,6 @@ function ApprovalSection({
 				</p>
 			) : release && mainHead.isError ? (
 				<p role="alert" className="text-xs text-destructive">{t("gate.approval.releaseMainUnknown")}</p>
-			) : release && mainHead.isLoading ? (
-				<p role="status" className="text-xs text-muted-foreground">{t("section.loading")}</p>
 			) : null}
 			{gateFailed ? <p className="text-xs text-destructive">{t("gate.approval.gateFailed")}</p> : null}
 			{covered && coverage.data ? (
@@ -722,19 +754,6 @@ function ApprovalSection({
 					{t("gate.approval.reject")}
 				</Button>
 			</div>
-			{/* Mounted before any write: a screen reader announces changes in a live region, not a region that mounts with its
-			    text. A failure is an alert of its own and leaves this one empty, so it is not read twice. While empty it
-			    takes back the section's gap. */}
-			<p role="status" aria-live="polite" className={`text-xs empty:-mt-2 ${!writing && recorded ? "text-success" : "text-muted-foreground"}`}>
-				{writing
-					? t("gate.approval.writing")
-					: recorded
-						? t(recorded.duplicate ? "gate.approval.duplicate" : "gate.approval.recorded", {
-								record: localName(recorded.approval.iri),
-								commit: recorded.commit.slice(0, 7),
-							})
-						: null}
-			</p>
 			{failure ? (
 				<p role="alert" className="text-xs text-destructive">
 					{failure instanceof AisepToolError && failure.code === "STALE_HEAD"

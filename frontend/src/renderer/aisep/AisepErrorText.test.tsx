@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { APP_LOCALES, appI18n } from "../i18n";
-import { AisepErrorText, aisepErrorMessage } from "./AisepApprovalProgress";
+import { AisepErrorText } from "./AisepApprovalProgress";
 import { AisepToolError } from "./data/client";
 import { McpProtocolError } from "./data/mcp-client";
 import { aisepCatalogs, aisepFixedT, type AisepMessageKey } from "./i18n";
@@ -22,6 +22,14 @@ const CLIENT_CODES = [
 	"RESULT_TRUNCATED", "UNEXPECTED_RESULT_KIND", "UNEXPECTED_VALUE", "INVALID_IRI", "NO_FIXTURE", "READ_ONLY_FIXTURE", "AO_UNREACHABLE",
 ];
 const PROTOCOL_CODES = ["TIMEOUT", "NO_RESPONSE", "UNKNOWN_TOOL", "RPC_ERROR", "HTTP_ERROR", "BAD_RESPONSE"];
+
+/** What the page shows for the error: its own text, then the original words. */
+function shown(error: unknown): [string, string] {
+	const { container, unmount } = render(<AisepErrorText k="gate.error" error={error} />);
+	const texts: [string, string] = [container.firstChild?.textContent ?? "", container.lastElementChild?.textContent ?? ""];
+	unmount();
+	return texts;
+}
 
 afterEach(async () => {
 	cleanup();
@@ -48,10 +56,10 @@ describe("AISEP error text", () => {
 		const alert = screen.getByRole("alert");
 		expect(alert.firstChild?.textContent).toBe(`Laden fehlgeschlagen: ${de["error.code.REF_NOT_FOUND"]}`);
 		expect(alert.lastElementChild?.textContent).toBe("Details: ref nope does not exist (push it first)");
-		// As one string (tooltips); the brackets are the language's own.
-		expect(aisepErrorMessage(error)).toBe(`${de["error.code.REF_NOT_FOUND"]} (Details: ref nope does not exist (push it first))`);
+		// The brackets and the colon are the language's own.
+		cleanup();
 		await appI18n.changeLanguage("zh-CN");
-		expect(aisepErrorMessage(error)).toContain("（详情：ref nope does not exist（push it first））");
+		expect(shown(error)[1]).toBe("详情：ref nope does not exist（push it first）");
 	});
 
 	it.each([
@@ -65,13 +73,13 @@ describe("AISEP error text", () => {
 		await appI18n.changeLanguage("zh-CN");
 		expect(error.code).toBe(code);
 		const t = aisepFixedT(appI18n, "zh-CN");
-		expect(aisepErrorMessage(error).startsWith(t(`error.code.${code}` as AisepMessageKey, { status: error.status }))).toBe(true);
+		expect(shown(error)[0]).toBe(t("gate.error", { message: t(`error.code.${code}` as AisepMessageKey, { status: error.status }) }));
 	});
 
 	it("names an unknown code, and calls anything without a code unexpected", async () => {
 		await appI18n.changeLanguage("zh-CN");
-		expect(aisepErrorMessage(new AisepToolError("NEW_CODE", "boom", false))).toBe("模型服务报错（NEW_CODE）。（详情：boom）");
-		expect(aisepErrorMessage(new TypeError("Failed to fetch"))).toBe("出现了意外错误。（详情：Failed to fetch）");
-		expect(aisepErrorMessage("text")).toBe("出现了意外错误。（详情：text）");
+		expect(shown(new AisepToolError("NEW_CODE", "boom", false))).toEqual(["无法加载：模型服务报错（NEW_CODE）。", "详情：boom"]);
+		expect(shown(new TypeError("Failed to fetch"))).toEqual(["无法加载：出现了意外错误。", "详情：Failed to fetch"]);
+		expect(shown("text")).toEqual(["无法加载：出现了意外错误。", "详情：text"]);
 	});
 });

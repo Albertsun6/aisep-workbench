@@ -1,11 +1,12 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
-import { Workflow } from "@/components/app-icons";
+import { AlertTriangle, ChevronDown, ChevronRight, Workflow } from "@/components/app-icons";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
+import { Pressable } from "@/components/ui/pressable";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageTopbar, PageTopbarTitle } from "../components/PageTopbar";
-import { APPROVAL_STAGE_TEXT, aisepErrorMessage, approvalProgressKey } from "./AisepApprovalProgress";
+import { APPROVAL_STAGE_TEXT, AisepErrorText, approvalProgressKey } from "./AisepApprovalProgress";
 import { approvalProgress } from "./data/approval-progress";
 import { aoSessionSource, type AgentSessionBucket, type AgentSessionRow, type AgentSessionSource } from "./data/ao-sessions";
 import { branchChanges, changedElementsView } from "./data/changed-elements";
@@ -72,6 +73,7 @@ export function AisepWorkbenchPage({
 		retry: shouldRetryAisep,
 	});
 	const [showViolations, setShowViolations] = useState(false);
+	const violationsId = useId();
 	const openViolations = findings.data?.openViolations;
 	const violationFocus = new Set(showViolations ? openViolations?.items.flatMap((item) => item.focus ?? []) : []);
 	const pending = useQuery({
@@ -131,6 +133,7 @@ export function AisepWorkbenchPage({
 								<button
 									type="button"
 									aria-expanded={showViolations}
+									aria-controls={showViolations ? violationsId : undefined}
 									onClick={() => setShowViolations((open) => !open)}
 									className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
 								>
@@ -142,7 +145,7 @@ export function AisepWorkbenchPage({
 						}
 					>
 						{showViolations && openViolations ? (
-							<ul aria-label={t("section.architecture.violationsList")} className="flex flex-col gap-1 text-xs text-destructive">
+							<ul id={violationsId} aria-label={t("section.architecture.violationsList")} className="flex flex-col gap-1 text-xs text-destructive">
 								{openViolations.items.map((item, index) => (
 									<li key={`${item.focus}-${index}`} className="break-words">
 										{item.layer} {item.message}
@@ -226,13 +229,14 @@ function ElementSection({
 	return (
 		<Section titleKey={titleKey} adornment={adornment}>
 			{children}
-			{isLoading ? (
-				<p role="status" className="text-xs text-muted-foreground">{t("section.loading")}</p>
-			) : isError ? (
+			{/* Mounted throughout: a screen reader announces changes in a live region, not a region that mounts with its text. */}
+			<p role="status" aria-live="polite" className="text-caption tabular-nums text-muted-foreground empty:-mt-2">
+				{isLoading ? t("section.loading") : isError ? null : items?.length ? t("section.count", { count: items.length }) : t("section.empty")}
+			</p>
+			{isError ? (
 				<p role="alert" className="text-xs text-destructive">{t("section.error")}</p>
 			) : items?.length ? (
 				<>
-					<p className="text-caption tabular-nums text-muted-foreground">{t("section.count", { count: items.length })}</p>
 					{truncated ? (
 						<p role="note" className="text-caption text-warning">{t("section.truncated", { count: items.length })}</p>
 					) : null}
@@ -243,9 +247,15 @@ function ElementSection({
 								<li
 									key={item.iri}
 									data-violation={flagged || undefined}
-									className={flagged ? "truncate py-2 text-xs font-medium text-destructive" : "truncate py-2 text-xs text-foreground"}
+									className={flagged ? "relative break-words py-2 text-xs font-medium text-destructive" : "break-words py-2 text-xs text-foreground"}
 									title={item.iri}
 								>
+									{flagged ? (
+										<>
+											<AlertTriangle className="mr-1 inline size-icon-sm align-text-bottom" aria-hidden="true" />
+											<span className="sr-only">{t("gate.severity.Violation")} </span>
+										</>
+									) : null}
 									{item.prefLabel}
 									{meta?.(item) ? <span className="ml-2 font-normal text-muted-foreground">{meta(item)}</span> : null}
 								</li>
@@ -253,9 +263,7 @@ function ElementSection({
 						})}
 					</ul>
 				</>
-			) : (
-				<p className="text-xs text-muted-foreground">{t("section.empty")}</p>
-			)}
+			) : null}
 		</Section>
 	);
 }
@@ -286,16 +294,16 @@ function GateBranches({ client, gateLinks }: { client: AisepModelClient; gateLin
 		retry: shouldRetryAisep,
 	});
 	const data = branches.data;
-	const errorTitle = branches.isError ? aisepErrorMessage(branches.error) : undefined;
 	return (
 		<div className="flex flex-col gap-1">
 			<h3 id={headingId} className="text-xs font-medium text-muted-foreground">{t("section.gates.branches.title")}</h3>
-			{branches.isLoading ? (
-				<p role="status" className="text-xs text-muted-foreground">{t("section.loading")}</p>
-			) : null}
+			<p role="status" aria-live="polite" className="text-xs text-muted-foreground empty:-mt-1">
+				{branches.isLoading ? t("section.loading") : data && !data.rows.length ? t("section.gates.branches.empty") : null}
+			</p>
 			{/* A failed poll keeps the last list on screen and says the refresh failed (as the gate page's progress does). */}
-			{data ? (
-				data.rows.length ? (
+			{data?.rows.length ? (
+				<>
+					{gateLinks ? null : <p className="text-caption text-muted-foreground">{t("section.aiActivity.gateNeedsServer")}</p>}
 					<ul aria-labelledby={headingId} className="divide-y divide-border">
 						{data.rows.map((info) => (
 							<li key={info.branch}>
@@ -303,13 +311,11 @@ function GateBranches({ client, gateLinks }: { client: AisepModelClient; gateLin
 							</li>
 						))}
 					</ul>
-				) : (
-					<p className="text-xs text-muted-foreground">{t("section.gates.branches.empty")}</p>
-				)
+				</>
 			) : null}
 			{branches.isError ? (
-				<p role="alert" title={errorTitle} className="text-xs text-destructive">
-					{t(data ? "section.gates.branches.refreshFailed" : "section.gates.branches.error")}
+				<p role="alert" className="text-xs text-destructive">
+					<AisepErrorText k={data ? "section.gates.branches.refreshFailed" : "section.gates.branches.error"} error={branches.error} />
 				</p>
 			) : null}
 			<p className="text-caption text-muted-foreground">{t("section.gates.branches.note")}</p>
@@ -351,38 +357,44 @@ function GateBranchRow({
 		seenListUpdate.current = listUpdatedAt;
 		if (progressFailed && !progressFetching) void refetchProgress();
 	}, [listUpdatedAt, progressFailed, progressFetching, refetchProgress]);
+	const progressUnknown = gateLinks && progress.isError && !progress.data;
+	const reasonId = useId();
 	const content = (
 		<>
-			<span className="min-w-0 truncate font-mono text-foreground">{info.branch}</span>
+			<span className="min-w-0 break-all font-mono text-foreground">{info.branch}</span>
 			<span className="font-mono text-muted-foreground">{info.head.slice(0, 7)}</span>
 			{releaseCommitPrefix(info.branch) !== undefined ? <Badge>{t("section.gates.branches.release")}</Badge> : null}
 			{info.unpushed ? <Badge variant="warning">{t("section.gates.branches.unpushed")}</Badge> : null}
 			<span className="ml-auto shrink-0 text-muted-foreground">
 				{!gateLinks ? null : progress.data ? (
 					t(APPROVAL_STAGE_TEXT[progress.data.stage])
-				) : progress.isError ? (
-					<span title={aisepErrorMessage(progress.error)}>
-						{t("section.gates.branches.progressUnknown")}
-					</span>
+				) : progressUnknown ? (
+					t("section.gates.branches.progressUnknown")
 				) : (
-					"…"
+					t("section.loading")
 				)}
 			</span>
 		</>
 	);
 	const rowClass = "flex items-center gap-3 py-2 text-xs";
-	return gateLinks ? (
-		<a
-			href={gateHref(info.branch)}
-			title={t("section.aiActivity.openGate", { branch: info.branch })}
-			className={`${rowClass} rounded-sm px-1 hover:bg-interactive-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60`}
-		>
-			{content}
-		</a>
-	) : (
-		<div title={t("section.aiActivity.gateNeedsServer")} className={`${rowClass} px-1`}>
-			{content}
-		</div>
+	if (!gateLinks) return <div className={`${rowClass} px-1`}>{content}</div>;
+	return (
+		<>
+			<a
+				href={gateHref(info.branch)}
+				title={t("section.aiActivity.openGate", { branch: info.branch })}
+				aria-describedby={progressUnknown ? reasonId : undefined}
+				className={`${rowClass} rounded-sm px-1 hover:bg-interactive-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60`}
+			>
+				{content}
+			</a>
+			{/* Below the link, so the link's name stays the row itself. */}
+			{progressUnknown ? (
+				<p id={reasonId} className="px-1 pb-2 text-caption text-muted-foreground">
+					<AisepErrorText k="gate.error" error={progress.error} />
+				</p>
+			) : null}
+		</>
 	);
 }
 
@@ -426,9 +438,13 @@ function AiActivitySection({
 	const sessions = useAgentSessions(source);
 	return (
 		<Section titleKey="section.aiActivity.title">
-			{sessions.isLoading ? (
-				<p role="status" className="text-xs text-muted-foreground">{t("section.loading")}</p>
-			) : sessions.isError ? (
+			<p role="status" aria-live="polite" className="text-xs text-muted-foreground empty:-mt-2">
+				{sessions.isLoading ? t("section.loading") : sessions.data?.length === 0 && !sessions.isError ? t("section.aiActivity.empty") : null}
+			</p>
+			{!gateLinks && !sessions.isError && sessions.data?.some((row) => row.branch) ? (
+				<p className="text-caption text-muted-foreground">{t("section.aiActivity.gateNeedsServer")}</p>
+			) : null}
+			{sessions.isError ? (
 				<p role="alert" className="text-xs text-destructive">{t("section.aiActivity.error")}</p>
 			) : sessions.data?.length ? (
 				<Table className="text-xs">
@@ -445,13 +461,11 @@ function AiActivitySection({
 						{sessions.data.map((row) => (
 							<TableRow key={row.sessionRef}>
 								<TableCell>{row.agent ?? t("section.aiActivity.unknownAgent")}</TableCell>
-								<TableCell className="max-w-80 truncate" title={row.task}>
-									{row.task}
-								</TableCell>
+								<TableCell className="min-w-40 max-w-80 break-words whitespace-normal">{row.task}</TableCell>
 								<TableCell title={row.rawStatus}>{t(BUCKET_LABEL[row.bucket])}</TableCell>
 								<TableCell className="font-mono">
 									{row.branch && !gateLinks ? (
-										<span title={t("section.aiActivity.gateNeedsServer")}>{row.branch}</span>
+										row.branch
 									) : row.branch ? (
 										<a
 											href={gateHref(row.branch)}
@@ -475,9 +489,7 @@ function AiActivitySection({
 						))}
 					</TableBody>
 				</Table>
-			) : (
-				<p className="text-xs text-muted-foreground">{t("section.aiActivity.empty")}</p>
-			)}
+			) : null}
 		</Section>
 	);
 }
@@ -510,23 +522,43 @@ function ChangedElementsCell({ client, branch }: { client: AisepModelClient; bra
 		refetchInterval: CHANGED_ELEMENTS_REFRESH_MS,
 		retry: shouldRetryAisep,
 	});
-	if (diff.isLoading) return <span className="text-muted-foreground">…</span>;
+	const [open, setOpen] = useState(false);
+	const detailId = useId();
+	if (diff.isLoading) return <span className="text-muted-foreground">{t("section.loading")}</span>;
 	const view = changedElementsView(diff.data, diff.error);
 	if (view.kind !== "count") return <span className="text-muted-foreground">{t(CHANGED_ELEMENTS_TEXT[view.kind])}</span>;
 	const { element: el, relationship: rel } = view.counts;
-	const title = [
-		t("section.aiActivity.changed.detail", {
-			added: el.added, modified: el.modified, removed: el.removed,
-			relAdded: rel.added, relModified: rel.modified, relRemoved: rel.removed, base: view.baseCommit.slice(0, 7),
-		}),
-		view.viaRef ? t("section.aiActivity.changed.viaRef") : null,
-		view.incomplete ? t("section.aiActivity.changed.failedFiles", { files: list(view.failedFiles) }) : null,
-	].filter(Boolean).join("\n");
 	return (
-		<span title={title} className="inline-flex items-center gap-2">
-			<span className="tabular-nums">{view.count}</span>
-			{view.dirty ? <span className="text-muted-foreground">{t("section.aiActivity.changed.dirty")}</span> : null}
-			{view.incomplete ? <span className="text-warning">{t("section.aiActivity.changed.incomplete")}</span> : null}
-		</span>
+		<>
+			{/* The ring sits on the wrapper because styles.css strips it from the focused element itself. */}
+			<span className="inline-flex items-center gap-2 rounded-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
+				<Pressable
+					aria-expanded={open}
+					aria-controls={open ? detailId : undefined}
+					aria-label={t("section.aiActivity.changed.showDetail", { count: view.count })}
+					onClick={() => setOpen((value) => !value)}
+					className="flex items-center gap-1 py-1 tabular-nums"
+				>
+					{open ? <ChevronDown className="size-icon-sm" aria-hidden="true" /> : <ChevronRight className="size-icon-sm" aria-hidden="true" />}
+					{view.count}
+				</Pressable>
+				{view.dirty ? <span className="text-muted-foreground">{t("section.aiActivity.changed.dirty")}</span> : null}
+				{view.incomplete ? <span className="text-warning">{t("section.aiActivity.changed.incomplete")}</span> : null}
+			</span>
+			{open ? (
+				<div id={detailId} className="flex max-w-80 min-w-48 flex-col gap-1 pb-1 break-words whitespace-normal text-caption text-muted-foreground">
+					<p>
+						{t("section.aiActivity.changed.detail", {
+							added: el.added, modified: el.modified, removed: el.removed,
+							relAdded: rel.added, relModified: rel.modified, relRemoved: rel.removed, base: view.baseCommit.slice(0, 7),
+						})}
+					</p>
+					{view.viaRef ? <p>{t("section.aiActivity.changed.viaRef")}</p> : null}
+					{view.incomplete ? (
+						<p className="break-all text-warning">{t("section.aiActivity.changed.failedFiles", { files: list(view.failedFiles) })}</p>
+					) : null}
+				</div>
+			) : null}
+		</>
 	);
 }

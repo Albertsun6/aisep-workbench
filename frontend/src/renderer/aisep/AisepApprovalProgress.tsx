@@ -5,11 +5,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import { Check, RefreshCw } from "@/components/app-icons";
 import { Button } from "@/components/ui/button";
-import { appI18n } from "../i18n";
 import { APPROVAL_STAGES, DEFAULT_MAIN_REF, approvalProgress, type ApprovalStage } from "./data/approval-progress";
 import { AisepToolError, type AisepModelClient } from "./data/client";
 import { McpProtocolError, shouldRetryAisep } from "./data/mcp-client";
-import { aisepCatalogs, aisepFixedT, useAisepT, type AisepMessageKey, type AisepT } from "./i18n";
+import { aisepCatalogs, useAisepT, type AisepMessageKey, type AisepT } from "./i18n";
 
 export const PROGRESS_POLL_MS = 15_000;
 
@@ -39,12 +38,6 @@ function errorText(error: unknown, t: AisepT): string {
 function errorOriginal(error: unknown, t: AisepT): string {
 	const message = error instanceof Error ? error.message : String(error);
 	return error instanceof AisepToolError && error.hint ? t("error.withHint", { message, hint: error.hint }) : message;
-}
-
-/** An error as one string, for places that take only text (a tooltip); elsewhere use AisepErrorText. */
-export function aisepErrorMessage(error: unknown): string {
-	const t = aisepFixedT(appI18n, appI18n.language);
-	return t("error.withDetail", { message: errorText(error, t), detail: errorOriginal(error, t) });
 }
 
 /** The original words in small print, under the page's own text. */
@@ -105,9 +98,17 @@ export function AisepApprovalProgress({
 					{t("gate.progress.refresh")}
 				</Button>
 			</div>
-			{progress.isLoading ? (
-				<p role="status" className="text-xs text-muted-foreground">{t("section.loading")}</p>
-			) : null}
+			{/* Mounted throughout, so a screen reader hears the stage change after a push or a merge. Once the stages are on
+			    screen it is out of sight; its box is this wrapper's, not the page's. */}
+			<div className={progress.isLoading ? "relative" : "relative -mt-2"}>
+				<p role="status" aria-live="polite" className={progress.isLoading ? "text-xs text-muted-foreground" : "sr-only"}>
+					{progress.isLoading
+						? t("section.loading")
+						: progress.data
+							? t("gate.progress.current", { stage: t(APPROVAL_STAGE_TEXT[progress.data.stage]) })
+							: null}
+				</p>
+			</div>
 			{/* A failed poll keeps the last stage on screen (a brief disconnect must not blank it) and says it failed. */}
 			{progress.data ? (
 				<ol className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">

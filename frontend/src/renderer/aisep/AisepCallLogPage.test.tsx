@@ -59,7 +59,12 @@ describe("AisepCallLogPage", () => {
 
 	it("renders the sample with an 'interface not connected' notice when the fixture client has no recording", async () => {
 		renderPage(fixtureClient);
-		expect(await screen.findByText(en["sample.badge"])).toHaveAttribute("role", "status");
+		// The badge's and the loading line's live regions are there before they have anything to say (WCAG 4.1.3).
+		const live = screen.getAllByRole("status");
+		expect(live.map((node) => node.textContent)).toEqual(["", en["section.loading"]]);
+		expect(live[0]).toContainElement(await screen.findByText(en["sample.badge"]));
+		expect(screen.getAllByRole("status")).toEqual(live);
+		expect(live[1]).toBeEmptyDOMElement();
 		expect(screen.getByText(en["callLog.unconnected"])).toBeInTheDocument();
 		expect(rows()).toHaveLength(3);
 		expect(screen.getByText(en["callLog.outcome.ok"])).toBeInTheDocument();
@@ -74,7 +79,7 @@ describe("AisepCallLogPage", () => {
 			new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32602, message: "Unknown tool: model_call_log" } })),
 		);
 		renderPage(new McpModelClient("http://127.0.0.1:1/mcp", fetchImpl as unknown as typeof fetch));
-		expect(await screen.findByText(en["sample.badge"])).toHaveAttribute("role", "status");
+		expect((await screen.findByText(en["sample.badge"])).closest('[role="status"]')).not.toBeNull();
 		expect(rows()).toHaveLength(3);
 	});
 
@@ -188,6 +193,7 @@ describe("AisepCallLogPage", () => {
 		const toggles = screen.getAllByRole("button", { expanded: false });
 		await userEvent.click(toggles[0]);
 		expect(toggles[0]).toHaveAttribute("aria-expanded", "true");
+		expect(document.getElementById(toggles[0].getAttribute("aria-controls") ?? "")).toHaveTextContent(en["callLog.detail.declared"]);
 		expect(screen.getByRole("heading", { name: en["callLog.detail.measured"] })).toBeInTheDocument();
 		expect(screen.getByRole("heading", { name: en["callLog.detail.declared"] })).toBeInTheDocument();
 		expect(screen.getByText("models/procurement/requirements.ttl")).toBeInTheDocument();

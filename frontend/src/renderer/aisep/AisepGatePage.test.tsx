@@ -315,6 +315,30 @@ describe("AisepGatePage", () => {
 		await waitFor(() => expect(region()).toHaveTextContent(/^Recorded /));
 	});
 
+	it("keeps each section's status region mounted from loading to its answer (WCAG 4.1.3)", async () => {
+		let gate: (result: GateResult) => void = () => {};
+		let excluded: (result: QueryResult) => void = () => {};
+		const made = gateClient({ gate: () => new Promise<GateResult>((resolve) => (gate = resolve)) });
+		const query = made.client.query.bind(made.client);
+		made.client.query = (sparql, target, options) =>
+			sparql === NOT_APPROVABLE_QUERY ? new Promise<QueryResult>((resolve) => (excluded = resolve)) : query(sparql, target, options);
+		renderGate(made.client);
+		const page = screen.getByRole("status");
+		expect(page).toHaveTextContent(en["section.loading"]);
+		const check = within(await screen.findByRole("region", { name: en["gate.check.title"] })).getByRole("status");
+		const approval = screen.getByRole("region", { name: en["gate.approval.title"] });
+		const form = within(approval).getByRole("status");
+		expect(page).toBeEmptyDOMElement();
+		expect(check).toHaveTextContent(en["section.loading"]);
+		expect(form).toHaveTextContent(en["section.loading"]);
+		await act(async () => (gate(gateCheck as GateResult), excluded(gateNotApprovable as QueryResult)));
+		await within(approval).findByRole("checkbox", { name: "报价行" });
+		expect(check).toHaveTextContent(en["gate.check.pass"]);
+		expect(form).toBeEmptyDOMElement();
+		for (const node of [page, check, form]) expect(node.isConnected).toBe(true);
+		expect(within(approval).getByRole("status")).toBe(form);
+	});
+
 	it("shows the write in progress and sends one approval however fast the buttons are clicked", async () => {
 		let finish: (result: ApprovalResult) => void = () => {};
 		const { client, calls } = gateClient({

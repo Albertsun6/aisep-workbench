@@ -1,4 +1,7 @@
 import { useParams, useRouterState } from "@tanstack/react-router";
+import { Workflow } from "@/components/app-icons";
+import { buttonVariants } from "@/components/ui/button";
+import { PageTopbar, PageTopbarTitle } from "../components/PageTopbar";
 import { AisepActionsPage } from "./AisepActionsPage";
 import { AisepCallLogPage } from "./AisepCallLogPage";
 import { AisepGatePage } from "./AisepGatePage";
@@ -37,5 +40,21 @@ export function AisepRoot() {
 
 function AisepNotFound() {
 	const t = useAisepT();
-	return <p className="px-6 pt-6 text-xs text-muted-foreground">{t("page.notFound")}</p>;
+	return (
+		<div className="flex min-h-0 flex-1 flex-col bg-background">
+			<PageTopbar
+				lead={
+					<PageTopbarTitle as="h1" icon={<Workflow className="size-icon-md" aria-hidden="true" />}>
+						{t("page.notFoundTitle")}
+					</PageTopbarTitle>
+				}
+			/>
+			<div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-6 pt-3 pb-6">
+				<a href="#/aisep" className={`${buttonVariants({ variant: "link" })} self-start text-xs`}>
+					{t("gate.back")}
+				</a>
+				<p className="text-xs text-muted-foreground">{t("page.notFound")}</p>
+			</div>
+		</div>
+	);
 }

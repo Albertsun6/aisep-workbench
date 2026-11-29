@@ -144,7 +144,7 @@ describe("AisepWorkbenchPage AI activity area", () => {
 		const rows = within(ai).getAllByRole("row").slice(1);
 		expect(rows).toHaveLength(5);
 		const approval = rows.find((row) => row.textContent?.includes("审批流程建模"));
-		await vi.waitFor(() => expect(approval?.lastElementChild?.textContent).not.toBe("…"));
+		await vi.waitFor(() => expect(approval?.lastElementChild?.textContent).not.toBe(en["section.loading"]));
 		expect(approval && within(approval).getAllByRole("cell").map((cell) => cell.textContent)).toEqual([
 			"Claude Code",
 			"审批流程建模",
@@ -294,18 +294,31 @@ describe("AisepWorkbenchPage changed-elements column (§8 step 4)", () => {
 
 		const clean = await cell("feat/clean");
 		await vi.waitFor(() => expect(clean.textContent).toBe("1"));
-		expect(clean.querySelector("[title]")?.getAttribute("title")).toContain("base");
+		// Closed until asked for; then the breakdown is on the page, not in a tooltip.
+		const detail = (c: HTMLElement) => document.getElementById(within(c).getByRole("button").getAttribute("aria-controls") ?? "");
+		const toggle = within(clean).getByRole("button", { name: en["section.aiActivity.changed.showDetail"].replace("{{count}}", "1") });
+		expect(toggle).toHaveAttribute("aria-expanded", "false");
+		expect(toggle).not.toHaveAttribute("aria-controls");
+		toggle.focus();
+		await userEvent.keyboard("{Enter}");
+		expect(toggle).toHaveAttribute("aria-expanded", "true");
+		expect(detail(clean)).toHaveTextContent("base");
+		await userEvent.keyboard("{Enter}");
+		await vi.waitFor(() => expect(clean.textContent).toBe("1"));
 
 		const dirty = await cell("feat/edit");
 		await vi.waitFor(() => expect(dirty.textContent).toBe(`2${en["section.aiActivity.changed.dirty"]}`));
 
 		const broken = await cell("feat/broken");
 		await vi.waitFor(() => expect(broken).toHaveTextContent(en["section.aiActivity.changed.incomplete"]));
-		expect(broken.querySelector("[title]")?.getAttribute("title")).toContain("models/procurement/code.ttl");
+		await userEvent.click(within(broken).getByRole("button"));
+		expect(detail(broken)).toHaveTextContent("models/procurement/code.ttl");
 
 		const gone = await cell("feat/gone");
 		await vi.waitFor(() => expect(gone.textContent).toBe("1"));
-		expect(gone.querySelector("[title]")?.getAttribute("title")).toContain(en["section.aiActivity.changed.viaRef"]);
+		await userEvent.click(within(gone).getByRole("button"));
+		expect(detail(gone)).toHaveTextContent(en["section.aiActivity.changed.viaRef"]);
+		for (const c of [clean, broken, gone]) expect(c.querySelector("[title]")).toBeNull();
 
 		const elsewhere = await cell("feat/elsewhere");
 		await vi.waitFor(() => expect(elsewhere.textContent).toBe(en["section.aiActivity.changed.branchNotInRepo"]));
@@ -352,9 +365,9 @@ describe("AisepWorkbenchPage with the offline fixtures", () => {
 	it("does not link branches to a gate page that could only fail, and says why", async () => {
 		renderPage(fixtureClient, fakeSessions([branchRow("feat/edit")]));
 		const ai = screen.getByRole("region", { name: aisepCatalogs.en["section.aiActivity.title"] });
-		const branch = await within(ai).findByText("feat/edit");
+		await within(ai).findByText("feat/edit");
 		expect(screen.queryByRole("link", { name: "feat/edit" })).toBeNull();
-		expect(branch).toHaveAttribute("title", aisepCatalogs.en["section.aiActivity.gateNeedsServer"]);
+		expect(within(ai).getByText(aisepCatalogs.en["section.aiActivity.gateNeedsServer"])).toBeInTheDocument();
 	});
 });
 
@@ -463,12 +476,18 @@ describe("AisepWorkbenchPage open-violation badge (§8 step 4b)", () => {
 		expect(badge).toHaveAttribute("aria-expanded", "false");
 		const quoteApproval = within(architecture).getByTitle("https://aisep.example/model/procurement/quoteApproval");
 		expect(quoteApproval).not.toHaveAttribute("data-violation");
+		expect(quoteApproval).not.toHaveTextContent(en["gate.severity.Violation"]);
+		expect(badge).not.toHaveAttribute("aria-controls");
 
 		await userEvent.click(badge);
 		expect(badge).toHaveAttribute("aria-expanded", "true");
 		const list = within(architecture).getByRole("list", { name: en["section.architecture.violationsList"] });
 		expect(within(list).getAllByRole("listitem")).toHaveLength(1);
 		expect(list).toHaveTextContent("direct triple");
+		expect(badge).toHaveAttribute("aria-controls", list.id);
+		// Not by colour alone (WCAG 1.4.1): an icon to see, a word to hear.
+		expect(quoteApproval.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+		expect(quoteApproval).toHaveTextContent(new RegExp(`^${en["gate.severity.Violation"]} 报价审批`));
 		expect(quoteApproval).toHaveAttribute("data-violation", "true");
 		expect(architecture.querySelectorAll("[data-violation]")).toHaveLength(1);
 	});
@@ -491,8 +510,24 @@ describe("AisepWorkbenchPage truncated element list", () => {
 	});
 });
 
+describe("AisepWorkbenchPage status regions (WCAG 4.1.3)", () => {
+	const en = aisepCatalogs.en;
+
+	it("announces each region's answer from the node that said it was loading", async () => {
+		renderPage(fixtureClient, fakeSessions([]));
+		const live = [...document.querySelectorAll('[role="status"]')];
+		expect(live.map((node) => node.textContent)).toEqual(Array(4).fill(en["section.loading"]));
+		await vi.waitFor(() =>
+			expect(live.map((node) => node.textContent)).toEqual(["Total: 26", "", "Total: 24", en["section.aiActivity.empty"]]),
+		);
+		expect([...document.querySelectorAll('[role="status"]')]).toEqual(live);
+	});
+});
+
 describe("AisepWorkbenchPage gate entries (model_branches, §5.11)", () => {
 	const en = aisepCatalogs.en;
+	/** The text before the error itself. */
+	const prefix = (key: "section.gates.branches.error" | "section.gates.branches.refreshFailed") => en[key].split("{{")[0].trim();
 	const sha = (c: string) => c.repeat(40);
 	const info = (branch: string, facts: Partial<BranchInfo>): BranchInfo => ({
 		branch, head: sha("1"), remoteHead: null, unpushed: true, mergedIntoMain: false, hasModelChanges: true, ...facts,
@@ -616,11 +651,13 @@ describe("AisepWorkbenchPage gate entries (model_branches, §5.11)", () => {
 			expect(within(await list()).getAllByRole("link")).toHaveLength(3);
 			fail = true;
 			await act(() => vi.advanceTimersByTimeAsync(GATE_BRANCHES_REFRESH_MS));
-			const alert = await within(region()).findByText(en["section.gates.branches.refreshFailed"]);
-			// Same wording as the gate page's errors, with the original words.
-			expect(alert).toHaveAttribute("title", expect.stringContaining("boom"));
+			const alert = await within(region()).findByRole("alert");
+			expect(alert).toHaveTextContent(prefix("section.gates.branches.refreshFailed"));
+			// On the page, not in a tooltip, and with the original words.
+			expect(alert).toHaveTextContent("boom");
+			expect(alert).not.toHaveAttribute("title");
 			expect(within(await list()).getAllByRole("link")).toHaveLength(3);
-			expect(within(region()).queryByText(en["section.gates.branches.error"])).toBeNull();
+			expect(alert).not.toHaveTextContent(prefix("section.gates.branches.error"));
 		} finally {
 			vi.useRealTimers();
 		}
@@ -639,6 +676,9 @@ describe("AisepWorkbenchPage gate entries (model_branches, §5.11)", () => {
 			renderPage(client);
 			const links = within(await list()).getAllByRole("link");
 			expect(await within(links[1]).findByText(en["section.gates.branches.progressUnknown"])).toBeInTheDocument();
+			// Why it is unknown is on the page, and tied to the link.
+			expect(links[1]).toHaveAccessibleDescription(expect.stringContaining("boom"));
+			expect(within(links[1]).queryByText(/boom/)).toBeNull();
 			progressDown = false;
 			await act(() => vi.advanceTimersByTimeAsync(GATE_BRANCHES_REFRESH_MS));
 			expect(await within(links[1]).findByText(en["gate.progress.stage.pending"])).toBeInTheDocument();
@@ -672,7 +712,7 @@ describe("AisepWorkbenchPage gate entries (model_branches, §5.11)", () => {
 			for (const link of links) await within(link).findByText(en["section.gates.branches.progressUnknown"]);
 			listDown = true;
 			await act(() => vi.advanceTimersByTimeAsync(GATE_BRANCHES_REFRESH_MS));
-			await within(region()).findByText(en["section.gates.branches.refreshFailed"]);
+			expect(await within(region()).findByRole("alert")).toHaveTextContent(prefix("section.gates.branches.refreshFailed"));
 			const [lists, rows] = [listCalls, rowCalls];
 			await act(() => vi.advanceTimersByTimeAsync(5 * GATE_BRANCHES_REFRESH_MS));
 			// Five more intervals: five list calls, and none from the three failed rows.
@@ -686,7 +726,7 @@ describe("AisepWorkbenchPage gate entries (model_branches, §5.11)", () => {
 			expect(await within(back[0]).findByText(en["gate.progress.stage.approved"])).toBeInTheDocument();
 			expect(await within(back[1]).findByText(en["gate.progress.stage.pending"])).toBeInTheDocument();
 			expect(await within(back[2]).findByText(en["gate.progress.stage.pending"])).toBeInTheDocument();
-			expect(within(region()).queryByText(en["section.gates.branches.refreshFailed"])).toBeNull();
+			expect(within(region()).queryByRole("alert")).toBeNull();
 			// Asks once: after the server came back each row's tip was read exactly once (failed reads never reach refs),
 			// and a later list read does not make a row that has its stage ask again.
 			await act(() => vi.advanceTimersByTimeAsync(GATE_BRANCHES_REFRESH_MS));
@@ -751,8 +791,9 @@ describe("AisepWorkbenchPage gate entries (model_branches, §5.11)", () => {
 	it("says the branch list is unavailable, with the original error, when the first call fails", async () => {
 		const { client } = branchClient(() => Promise.reject(new Error("unknown tool")));
 		renderPage(client);
-		const alert = await within(region()).findByText(en["section.gates.branches.error"]);
-		expect(alert).toHaveAttribute("title", expect.stringContaining("unknown tool"));
+		const alert = await within(region()).findByRole("alert");
+		expect(alert).toHaveTextContent(prefix("section.gates.branches.error"));
+		expect(alert).toHaveTextContent("unknown tool");
 		expect(within(region()).queryByRole("list", { name: en["section.gates.branches.title"] })).toBeNull();
 		// The pending elements still load.
 		expect(await within(region()).findByText("Total: 24")).toBeInTheDocument();
@@ -762,7 +803,7 @@ describe("AisepWorkbenchPage gate entries (model_branches, §5.11)", () => {
 		renderPage(fixtureClient);
 		const l = await list();
 		expect(within(l).queryByRole("link")).toBeNull();
-		expect(within(l).getAllByTitle(en["section.aiActivity.gateNeedsServer"]).length).toBeGreaterThan(0);
+		expect(within(region()).getByText(en["section.aiActivity.gateNeedsServer"])).toBeInTheDocument();
 		expect(within(l).queryByText(en["gate.progress.stage.pending"])).toBeNull();
 	});
 });
