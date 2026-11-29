@@ -48,7 +48,7 @@ AISEP 代码全部在 `frontend/src/renderer/aisep/`（上游没有这个目录�
 
 | 项 | 偏离 | 原因 | 恢复办法 | 同步上游时注意 |
 |---|---|---|---|---|
-| `.github/workflows/release-latest-guard.yml`（Release latest guard） | 2026-11-29 经 Albert 同意，用 `gh workflow disable release-latest-guard.yml` 停用，状态 `disabled_manually`；文件本身未改，仍与上游基线一致 | 两个 job（`latest-release`、`package-version`）的 checkout 都写死 `ref: main`，本仓库没有 `main` 分支，每小时的定时运行必然失败；守卫条件 `!github.event.repository.fork` 只排除 fork，本仓库是镜像不是 fork，排除不掉；本仓库也没有桌面版 release，这个守卫要保护的 `/releases/latest` 在这里不存在 | `gh workflow enable release-latest-guard.yml -R Albertsun6/aisep-workbench`。只有在本仓库开始发布桌面版 release、且 checkout 的 ref 能解析到存在的分支时才值得恢复 | 停用状态跟着 workflow 走，上游改这个文件的内容不会让它重新启用，但改了文件名（路径）就会被当成新 workflow、默认启用，届时要对新文件名重新 `gh workflow disable`。同步后用 `gh workflow list --all` 核对它仍是 disabled；上游若改成也排除镜像（比如按仓库名判断），可以考虑恢复并删掉这一行 |
+| `.github/workflows/release-latest-guard.yml`（Release latest guard） | 2026-11-29 经 Albert 同意，用 `gh workflow disable release-latest-guard.yml` 停用，状态 `disabled_manually`；文件本身未改，仍与上游基线一致 | 两个 job（`latest-release`、`package-version`）的 checkout 都写死 `ref: main`，本仓库没有 `main` 分支，每小时的定时运行必然失败（文件还挂了 `release` 触发，但本仓库没有 release，不会由它触发）；守卫条件 `!github.event.repository.fork` 只排除 fork，本仓库是镜像不是 fork，排除不掉；本仓库也没有桌面版 release，这个守卫要保护的 `/releases/latest` 在这里不存在 | `gh workflow enable release-latest-guard.yml -R Albertsun6/aisep-workbench`。只有在本仓库开始发布桌面版 release、且 checkout 的 ref 能解析到存在的分支时才值得恢复 | 停用状态跟着 workflow 走，上游改这个文件的内容不会让它重新启用，但改了文件名（路径）就会被当成新 workflow、默认启用，届时要对新文件名重新 `gh workflow disable`。<br>同步后用 `gh workflow list --all` 核对它仍是 disabled；上游若改成也排除镜像（比如按仓库名判断），可以考虑恢复并删掉这一行 |
 
 ## 同步步骤（升级演练）
 
@@ -66,8 +66,9 @@ AISEP 代码全部在 `frontend/src/renderer/aisep/`（上游没有这个目录�
    - 核对 AO 会话接口：`git diff <旧 tag> <新 tag> -- frontend/src/api/schema.ts`，看 `ControllersSessionView` 里上表列出的字段和 `status` 取值有没有改名、删除或改语义；`status` 有新增时 typecheck 已经报错，按上游 `attentionZone`（`packages/product-ui/src/session-presentation.ts`）和后端 `DeriveStatus` 的含义补进 `STATUS_BUCKETS`；`kanbanColumn` 的 `archive` 是否仍只表示已终止的会话（后端 `DeriveKanbanPresentation`）
    - 启动隔离开发实例，点侧栏 AISEP 看页面，改一处 `aisep/i18n/en.json` 看热重载：
      `env -u AO_PORT AO_PORT=3500 AO_DEV_ELECTRON_DIR=<dir>/electron AO_RUN_FILE=<dir>/running.json AO_DATA_DIR=<dir>/data npm run dev`（`<dir>` 用一个新目录，绝不用 `~/.ao`）
-6. stable 版本验证通过后合回 `aisep-main`，更新“当前锁定版本”，在“同步记录”追加一行；nightly 只演练，不合回。
-7. 清理：`git worktree remove ../workbench-sync`。
+6. 核对停用的 workflow：`gh workflow list --all -R Albertsun6/aisep-workbench`，确认 Release latest guard 仍是 disabled（原因见上表 `release-latest-guard.yml` 一行；上游改了文件名时对新文件名重新停用）。
+7. stable 版本验证通过后合回 `aisep-main`，更新“当前锁定版本”，在“同步记录”追加一行；nightly 只演练，不合回。
+8. 清理：`git worktree remove ../workbench-sync`。
 
 <!--
 本机环境坑（2026-11-20 演练记录，均与 AISEP 无关）：
