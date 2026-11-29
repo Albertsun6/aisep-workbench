@@ -1,7 +1,7 @@
 // Layout editing on the views page (ADR-032 P3; aisep coordination design-view-layout-p3 §7). The draft is client-side
 // only (ADR-013, ADR-032 第 7 款末句): nothing reaches the server until 「保存布局」, which writes one layout file with
 // view_set_layout on a non-default branch. The SVG stays an <img>: links are redrawn by the server after the save.
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AisepErrorText } from "./AisepApprovalProgress";
@@ -25,14 +25,39 @@ export interface LayoutDraft {
 	session: LayoutSession | undefined;
 	/** Some box is not where the server drew it. */
 	dirty: boolean;
+	/** Refused while that key's layout is being written: its answer must not meet a newer draft. */
 	start: (session: Omit<LayoutSession, "moves">) => void;
+	/** Refused while the draft is being saved: what was sent is what the answer is about. */
 	move: (iri: Iri, to: LayoutPoint) => void;
-	/** Drops the draft; with a key, only when the draft is that session's (a save may return after the user moved on). */
-	discard: (key?: string) => void;
-	/** The aria-live text: moves, saves, conflicts. */
-	announcement: string;
-	announce: (text: string) => void;
+	/** Drops the draft if it is that session's (a save may return after the user moved on). */
+	discard: (key: string) => void;
+	/** Leaving a view or ref: drops its draft, and what its last write said, which the user has seen. */
+	leave: (key: string) => void;
+	/**
+	 * Writes under way and what each one said, by session key, so that they outlive the bar: the user may look at
+	 * another view, or come back, before the server answers.
+	 */
+	isBusy: (key: string) => boolean;
+	/** What it is busy with. */
+	busyWith: (key: string) => LayoutBusy | undefined;
+	/** Some write has no answer yet. */
+	writing: boolean;
+	setBusy: (key: string, busy: LayoutBusy | undefined) => void;
+	results: Readonly<Record<string, LayoutResult>>;
+	setResult: (key: string, result: LayoutResult | undefined) => void;
+	/** The aria-live text of one session: moves, saves, conflicts. */
+	announcement: (key: string) => string;
+	announce: (key: string, text: string) => void;
 }
+
+/** A write without an answer, or the redraw after it: until then the old drawing (and its etag) is on screen. */
+export type LayoutBusy = "write" | "redraw";
+
+/** What a write said. A refusal names its view and branch: it may come when another view is on screen. */
+export type LayoutResult =
+	| { kind: "saved"; warnings: number }
+	| { kind: "rejected"; message: ReactNode; title: string; branch: string }
+	| { kind: "conflict"; title: string; branch: string };
 
 export function localName(iri: string): string {
 	return iri.replace(/^.*[#/](?=[^#/]+$)/, "");
@@ -43,36 +68,80 @@ export function draftPosition(session: LayoutSession, iri: Iri): LayoutPoint | u
 	return session.moves[iri] ?? session.base[iri];
 }
 
+/** An element's name on screen: its label, with the local name when another of `among` has the same; else the local name. */
+export function elementName(iri: Iri, labels: ReadonlyMap<Iri, string>, among: Iri[]): string {
+	const label = labels.get(iri);
+	if (!label) return localName(iri);
+	return among.some((other) => other !== iri && labels.get(other) === label) ? `${label} (${localName(iri)})` : label;
+}
+
+interface LayoutState {
+	session?: LayoutSession;
+	busy: Readonly<Record<string, LayoutBusy>>;
+	results: Readonly<Record<string, LayoutResult>>;
+	announcement: { key: string; text: string };
+}
+
+function without<V>(record: Readonly<Record<string, V>>, key: string): Readonly<Record<string, V>> {
+	const { [key]: _, ...rest } = record;
+	return rest;
+}
+
+const NO_ANNOUNCEMENT = { key: "", text: "" };
+
 export function useLayoutDraft(): LayoutDraft {
-	const [session, setSession] = useState<LayoutSession>();
-	const [announcement, announce] = useState("");
-	const start = useCallback((next: Omit<LayoutSession, "moves">) => setSession({ ...next, moves: {} }), []);
-	const discard = useCallback(
-		(key?: string) => setSession((current) => (current && key !== undefined && current.key !== key ? current : undefined)),
+	const [state, setState] = useState<LayoutState>({ busy: {}, results: {}, announcement: NO_ANNOUNCEMENT });
+	const { session } = state;
+	const actions = useMemo(
+		() => ({
+			start: (next: Omit<LayoutSession, "moves">) =>
+				setState((s) => (s.busy[next.key] ? s : { ...s, session: { ...next, moves: {} } })),
+			move: (iri: Iri, to: LayoutPoint) =>
+				setState((s) => {
+					if (!s.session || s.busy[s.session.key] || !(iri in s.session.base)) return s;
+					const point = { x: layoutCoord(to.x), y: layoutCoord(to.y) };
+					return { ...s, session: { ...s.session, moves: { ...s.session.moves, [iri]: point } } };
+				}),
+			discard: (key: string) => setState((s) => (s.session?.key === key ? { ...s, session: undefined } : s)),
+			leave: (key: string) =>
+				setState((s) => ({
+					...s,
+					session: s.session?.key === key ? undefined : s.session,
+					results: without(s.results, key),
+					announcement: NO_ANNOUNCEMENT,
+				})),
+			setBusy: (key: string, busy: LayoutBusy | undefined) =>
+				setState((s) => ({ ...s, busy: busy ? { ...s.busy, [key]: busy } : without(s.busy, key) })),
+			setResult: (key: string, result: LayoutResult | undefined) =>
+				setState((s) => ({ ...s, results: result ? { ...s.results, [key]: result } : without(s.results, key) })),
+			announce: (key: string, text: string) => setState((s) => ({ ...s, announcement: { key, text } })),
+		}),
 		[],
 	);
-	const move = useCallback((iri: Iri, to: LayoutPoint) => {
-		setSession((current) => {
-			if (!current || !(iri in current.base)) return current;
-			const point = { x: layoutCoord(to.x), y: layoutCoord(to.y) };
-			return { ...current, moves: { ...current.moves, [iri]: point } };
-		});
-	}, []);
 	const dirty = useMemo(
 		() =>
 			session !== undefined &&
 			Object.entries(session.moves).some(([iri, p]) => p.x !== session.base[iri].x || p.y !== session.base[iri].y),
 		[session],
 	);
-	return { session, dirty, start, move, discard, announcement, announce };
+	return {
+		...actions,
+		session,
+		dirty,
+		isBusy: (key) => state.busy[key] !== undefined,
+		busyWith: (key) => state.busy[key],
+		writing: Object.values(state.busy).includes("write"),
+		results: state.results,
+		announcement: (key) => (state.announcement.key === key ? state.announcement.text : ""),
+	};
 }
 
 /** The reasons of a refused save (design §3.1), each with copy that says what to do; the draft is kept. */
-function rejectionMessage(error: AisepToolError, t: AisepT): ReactNode {
+function rejectionMessage(error: AisepToolError, name: (iri: Iri) => string, t: AisepT): ReactNode {
 	const details = error.details ?? {};
 	const reason = typeof details.reason === "string" ? details.reason : "";
 	// The IRIs a geometry refusal names (view_set_layout's details.iris, in message order).
-	const iris = Array.isArray(details.iris) ? details.iris.filter((i): i is string => typeof i === "string").map(localName) : [];
+	const iris = Array.isArray(details.iris) ? details.iris.filter((i): i is string => typeof i === "string").map(name) : [];
 	switch (reason) {
 		case "dirty-worktree":
 		case "index-flags":
@@ -95,12 +164,6 @@ function rejectionMessage(error: AisepToolError, t: AisepT): ReactNode {
 	return <AisepErrorText k="views.layout.saveError" error={error} />;
 }
 
-type Notice =
-	| { kind: "saved"; warnings: string[] }
-	| { kind: "rejected"; message: ReactNode }
-	| { kind: "conflict" }
-	| { kind: "confirmRestore" };
-
 /**
  * The layout bar above the diagram: why the layout is read-only on this ref, or 编辑布局 / 保存 / 放弃 / 恢复自动布局,
  * and what the last save said. `reload` re-reads the drawing on the branch and returns it.
@@ -111,7 +174,9 @@ export function LayoutEditBar({
 	sessionKey,
 	viewIri,
 	rendered,
+	fetching,
 	editability,
+	name,
 	reload,
 	onChooseRef,
 	t,
@@ -121,15 +186,27 @@ export function LayoutEditBar({
 	sessionKey: string;
 	viewIri: Iri;
 	rendered: RenderedSvgView;
+	/** The drawing on screen is being read again: neither it nor its etag is to start from. */
+	fetching: boolean;
 	editability: LayoutEditability;
+	/** An element's name, for the refusals that name elements. */
+	name: (iri: Iri) => string;
 	reload: () => Promise<RenderedSvgView | undefined>;
 	onChooseRef: () => void;
 	t: AisepT;
 }) {
-	const [notice, setNotice] = useState<Notice>();
-	const [busy, setBusy] = useState(false);
+	const [confirmRestore, setConfirmRestore] = useState(false);
+	const busy = draft.isBusy(sessionKey);
+	const result = draft.results[sessionKey];
 	const editing = draft.session?.key === sessionKey;
-	const { announce } = draft;
+	// False once this bar is gone (another view or ref): a late answer must not start an edit there.
+	const mounted = useRef(true);
+	useEffect(() => {
+		mounted.current = true;
+		return () => {
+			mounted.current = false;
+		};
+	}, []);
 
 	const begin = useCallback(
 		(from: RenderedSvgView) => {
@@ -160,33 +237,44 @@ export function LayoutEditBar({
 	}
 	const branch = editability.branch;
 
+	/** Not a regular file (a symlink, say): view_set_layout refuses every write to it (design §3.1 unsafe-path). */
+	const unsafe = rendered.layout?.etag === "unsafe";
+
 	const write = async (layout: ReturnType<typeof layoutOf> | null, ifMatch: string) => {
-		setBusy(true);
-		setNotice(undefined);
+		draft.setBusy(sessionKey, "write");
+		draft.setResult(sessionKey, undefined);
+		setConfirmRestore(false);
 		try {
-			const result = await client.setLayout({ view: viewIri, branch, layout, ifMatch });
-			saved(result.warnings.map((w) => (typeof w === "string" ? w : w.message)));
-		} catch (error) {
-			if (error instanceof AisepToolError && error.code === "CONFLICT" && error.details?.reason === "if-match-failed") {
-				// A retried save: the file on the branch is already what we sent (design §3.1), not someone else's; for a
-				// restore that is no file at all.
-				if (error.details.currentEtag === (layout ? await layoutEtag(layout) : "absent")) return saved([]);
-				announce(t("views.layout.conflictAnnounce"));
-				setNotice({ kind: "conflict" });
-			} else if (error instanceof AisepToolError) {
-				setNotice({ kind: "rejected", message: rejectionMessage(error, t) });
-			} else {
-				setNotice({ kind: "rejected", message: <AisepErrorText k="views.layout.saveError" error={error} /> });
+			const outcome = await send(layout, ifMatch);
+			draft.setResult(sessionKey, outcome);
+			if (outcome.kind === "conflict") draft.announce(sessionKey, t("views.layout.conflictAnnounce"));
+			if (outcome.kind === "saved") {
+				draft.discard(sessionKey);
+				draft.announce(sessionKey, t("views.layout.savedAnnounce"));
+				draft.setBusy(sessionKey, "redraw");
+				await reload(); // editing again needs the new drawing's etag
 			}
 		} finally {
-			setBusy(false);
+			draft.setBusy(sessionKey, undefined);
 		}
 	};
-	const saved = (warnings: string[]) => {
-		draft.discard(sessionKey);
-		announce(t("views.layout.savedAnnounce"));
-		setNotice({ kind: "saved", warnings });
-		void reload();
+	const send = async (layout: ReturnType<typeof layoutOf> | null, ifMatch: string): Promise<LayoutResult> => {
+		const about = { title: rendered.title, branch };
+		try {
+			const { warnings } = await client.setLayout({ view: viewIri, branch, layout, ifMatch });
+			return { kind: "saved", warnings: warnings.length };
+		} catch (error) {
+			if (!(error instanceof AisepToolError)) {
+				return { kind: "rejected", message: <AisepErrorText k="views.layout.saveError" error={error} />, ...about };
+			}
+			if (error.code !== "CONFLICT" || error.details?.reason !== "if-match-failed") {
+				return { kind: "rejected", message: rejectionMessage(error, name, t), ...about };
+			}
+			// A retried save: the file on the branch is already what we sent (design §3.1), not someone else's; for a
+			// restore that is no file at all.
+			const ours = layout ? await layoutEtag(layout) : "absent";
+			return error.details.currentEtag === ours ? { kind: "saved", warnings: 0 } : { kind: "conflict", ...about };
+		}
 	};
 	const save = () => {
 		const session = draft.session;
@@ -194,10 +282,11 @@ export function LayoutEditBar({
 		void write(layoutOf(session.view, session.base, session.moves), session.etag);
 	};
 	const loadTheirs = async (reedit: boolean) => {
-		draft.discard();
-		setNotice(undefined);
-		const fresh = await reload();
-		if (reedit && fresh) begin(fresh);
+		draft.discard(sessionKey);
+		draft.setResult(sessionKey, undefined);
+		draft.setBusy(sessionKey, "redraw");
+		const fresh = await reload().finally(() => draft.setBusy(sessionKey, undefined));
+		if (reedit && fresh && mounted.current) begin(fresh);
 	};
 
 	return (
@@ -208,43 +297,63 @@ export function LayoutEditBar({
 						<Button size="sm" disabled={busy || !draft.dirty} onClick={save}>
 							{t("views.layout.save")}
 						</Button>
-						<Button variant="ghost" size="sm" disabled={busy} onClick={() => (draft.discard(), setNotice(undefined))}>
+						<Button
+							variant="ghost"
+							size="sm"
+							disabled={busy}
+							onClick={() => (draft.discard(sessionKey), draft.setResult(sessionKey, undefined))}
+						>
 							{t("views.layout.discard")}
 						</Button>
 						<span className="text-muted-foreground">{t("views.layout.editingHint")}</span>
 					</>
 				) : (
-					<Button variant="outline" size="sm" disabled={busy} onClick={() => (setNotice(undefined), begin(rendered))}>
+					<Button variant="outline" size="sm" disabled={busy || fetching || unsafe} onClick={() => (draft.setResult(sessionKey, undefined), begin(rendered))}>
 						{t("views.layout.edit")}
 					</Button>
 				)}
 				{rendered.layout?.source !== "auto" ? (
-					<Button variant="ghost" size="sm" disabled={busy} onClick={() => setNotice({ kind: "confirmRestore" })}>
+					<Button
+						variant="ghost"
+						size="sm"
+						disabled={busy || fetching || unsafe}
+						onClick={() => (draft.setResult(sessionKey, undefined), setConfirmRestore(true))}
+					>
 						{t("views.layout.restoreAuto")}
 					</Button>
 				) : null}
 				<span className="text-muted-foreground">{t("views.layout.branch", { branch })}</span>
+				{busy ? (
+					<span className="text-muted-foreground">
+						{t(draft.busyWith(sessionKey) === "redraw" ? "views.rendering" : "views.layout.saving")}
+					</span>
+				) : null}
 			</div>
+			{unsafe ? (
+				<p role="note" className="text-warning">
+					{t("views.layout.unsafe")}
+				</p>
+			) : null}
 			<p role="status" aria-live="polite" className="sr-only">
-				{draft.announcement}
+				{draft.announcement(sessionKey)}
 			</p>
-			{notice?.kind === "confirmRestore" ? (
+			{confirmRestore ? (
 				<div role="alertdialog" aria-label={t("views.layout.restoreAuto")} className="flex flex-wrap items-center gap-2">
 					<span>{t("views.layout.restoreConfirm")}</span>
 					<Button
 						size="sm"
 						variant="destructive"
-						disabled={busy}
+						disabled={busy || fetching}
 						onClick={() => void write(null, draft.session?.key === sessionKey ? draft.session.etag : (rendered.layout?.etag ?? "absent"))}
 					>
 						{t("views.layout.restoreYes")}
 					</Button>
-					<Button variant="ghost" size="sm" onClick={() => setNotice(undefined)}>
+					<Button variant="ghost" size="sm" onClick={() => setConfirmRestore(false)}>
 						{t("views.layout.cancel")}
 					</Button>
 				</div>
 			) : null}
-			{notice?.kind === "conflict" ? (
+			{result?.kind === "conflict" ? (
 				<div role="alertdialog" aria-label={t("views.layout.conflictTitle")} className="flex flex-col gap-1 text-warning">
 					<p>{t("views.layout.conflict")}</p>
 					<div className="flex flex-wrap gap-2">
@@ -257,26 +366,15 @@ export function LayoutEditBar({
 					</div>
 				</div>
 			) : null}
-			{notice?.kind === "rejected" ? (
+			{result?.kind === "rejected" ? (
 				<p role="alert" className="break-words text-destructive">
-					{notice.message}
+					{result.message}
 				</p>
 			) : null}
-			{notice?.kind === "saved" ? (
+			{result?.kind === "saved" ? (
 				<div role="note" className="flex flex-col gap-1">
 					<p className="text-foreground">{t("views.layout.saved")}</p>
-					{notice.warnings.length > 0 ? (
-						<div className="text-warning">
-							<p>{t("views.layout.savedWarnings")}</p>
-							<ul className="list-disc pl-4">
-								{notice.warnings.map((w) => (
-									<li key={w} className="break-words">
-										{w}
-									</li>
-								))}
-							</ul>
-						</div>
-					) : null}
+					{result.warnings > 0 ? <p className="text-warning">{t("views.layout.savedWarnings")}</p> : null}
 				</div>
 			) : null}
 		</div>
@@ -284,16 +382,30 @@ export function LayoutEditBar({
 }
 
 /** The side panel's X/Y fields for the picked box (WCAG 2.2 SC 2.5.7: a single-pointer alternative to dragging). */
-export function LayoutPositionFields({ draft, iri, t }: { draft: LayoutDraft; iri: Iri; t: AisepT }) {
+export function LayoutPositionFields({
+	draft,
+	iri,
+	labels,
+	t,
+}: {
+	draft: LayoutDraft;
+	iri: Iri;
+	labels: ReadonlyMap<Iri, string>;
+	t: AisepT;
+}) {
 	const session = draft.session;
 	const at = session ? draftPosition(session, iri) : undefined;
+	/** What is being typed: an emptied or half-typed field keeps its text and moves nothing; leaving it shows the place. */
+	const [typed, setTyped] = useState<{ axis: "x" | "y"; text: string }>();
 	if (!session || !at) return null;
 	const set = (axis: "x" | "y", raw: string) => {
+		setTyped({ axis, text: raw });
 		const value = Number(raw);
 		if (raw.trim() === "" || !Number.isFinite(value)) return;
 		const to = { ...at, [axis]: value };
 		draft.move(iri, to);
-		draft.announce(t("views.layout.movedAnnounce", { label: localName(iri), x: layoutCoord(to.x), y: layoutCoord(to.y) }));
+		const label = elementName(iri, labels, Object.keys(session.base));
+		draft.announce(session.key, t("views.layout.movedAnnounce", { label, x: layoutCoord(to.x), y: layoutCoord(to.y) }));
 	};
 	return (
 		<fieldset className="flex flex-col gap-1">
@@ -307,7 +419,9 @@ export function LayoutPositionFields({ draft, iri, t }: { draft: LayoutDraft; ir
 							min={0}
 							max={20000}
 							step={1}
-							value={at[axis]}
+							value={typed?.axis === axis ? typed.text : at[axis]}
+							disabled={draft.isBusy(session.key)}
+							onBlur={() => setTyped(undefined)}
 							onChange={(event) => set(axis, event.target.value)}
 							className="h-7 w-24 text-xs"
 						/>
