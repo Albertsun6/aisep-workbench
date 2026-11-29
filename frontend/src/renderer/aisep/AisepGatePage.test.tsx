@@ -610,6 +610,22 @@ describe("AisepGatePage on a branch that only changes a view's members", () => {
 		expect(within(tables[0]).getByText("报价行")).toBeInTheDocument();
 	});
 
+	it("names a view's model by its IRI first, by its files only when the IRI is outside the model base", async () => {
+		const view = (viewsDiff.items ?? [])[0];
+		const own = "models/procurement/views/quote-approval-app-usage.ttl";
+		const items = [
+			// A hand-written arch:inView in another model's file, which sorts first.
+			{ ...view, iri: `${M}v1`, label: "v1", files: { base: [own], head: ["models/aaa/am4.ttl", own] } },
+			{ ...view, iri: "https://other.example/model/sales/v2", label: "v2", files: { base: ["models/aaa/am4.ttl"], head: [own] } },
+			{ ...view, iri: "https://other.example/model/sales/v3", label: "v3", change: "removed" as const, files: { base: [own], head: [] } },
+			{ ...view, iri: "https://other.example/model/sales/v4", label: "v4", files: { base: [], head: [] } },
+		];
+		renderGate(gateClient({ diff: async () => ({ ...viewsDiff, items }) }).client);
+		const group = await screen.findByRole("region", { name: en["gate.views.title"].replace("{{count}}", "4") });
+		const models = within(group).getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell").map((c) => c.textContent));
+		expect(models.map(([, label, model]) => [label, model])).toEqual([["v1", "procurement"], ["v2", "procurement"], ["v3", "procurement"], ["v4", ""]]);
+	});
+
 	it("shows only the view group when the branch changes nothing else", async () => {
 		renderGate(gateClient({ diff: async () => viewsDiff }).client);
 		const changes = await screen.findByRole("region", { name: en["gate.diff.title"] });

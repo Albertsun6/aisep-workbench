@@ -563,7 +563,7 @@ describe("layout editing: saving (view_set_layout, design §3.1)", () => {
 		finish();
 		const alert = await screen.findByRole("alert");
 		expect(alert).toHaveTextContent(
-			`The layout change to “Layered Viewpoint” on branch ${BRANCH} was not saved.${en["views.layout.rejected.dirty"]}`,
+			`The layout change to “Layered Viewpoint” on branch ${BRANCH} was not saved. ${en["views.layout.rejected.dirty"]}`,
 		);
 		await back();
 		expect(screen.getAllByRole("alert")).toHaveLength(1);
@@ -584,7 +584,7 @@ describe("layout editing: saving (view_set_layout, design §3.1)", () => {
 		finish();
 		const said = `${en["views.layout.saveError"].replace("{{message}}", meaning)}Details: ${detail}`;
 		const alert = await screen.findByRole("alert");
-		expect(alert).toHaveTextContent(`The layout change to “Layered Viewpoint” on branch ${BRANCH} was not saved.${said}`);
+		expect(alert).toHaveTextContent(`The layout change to “Layered Viewpoint” on branch ${BRANCH} was not saved. ${said}`);
 		await back();
 		expect(screen.getByRole("alert").textContent).toBe(said);
 		await enabled(en["views.layout.edit"]);
@@ -596,6 +596,8 @@ describe("layout editing: saving (view_set_layout, design §3.1)", () => {
 		finish();
 		const alert = await screen.findByRole("alert");
 		expect(alert).toHaveTextContent(en["views.layout.conflict"]);
+		// Read as one string (role=alert), the two sentences need a space between them.
+		expect(alert).toHaveTextContent(`was not saved. ${en["views.layout.conflict"]}`);
 		expect(screen.queryByRole("alertdialog")).toBeNull();
 		await userEvent.click(within(alert).getByRole("button", { name: en["views.element.close"] }));
 		expect(screen.queryByRole("alert")).toBeNull();

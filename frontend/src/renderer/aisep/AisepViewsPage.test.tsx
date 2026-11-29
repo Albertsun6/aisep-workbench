@@ -573,6 +573,35 @@ describe("AisepViewsPage picking a shape (ADR-032 P1a exit ⑦)", () => {
 		await vi.waitFor(() => expect(calls.render.at(-1)).toEqual({ view: VIEW, ref: "claude/p1a-views" }));
 	});
 
+	it("offers a branch that is really called worktree next to the server's checkout, and reads it by that name", async () => {
+		const calls = { list: [] as unknown[], render: [] as unknown[], query: [] as [string, unknown][] };
+		const branches = client(calls).branches;
+		const stub = client(calls);
+		stub.branches = async (...input) => {
+			const result = await branches(...input);
+			return { ...result, branches: [{ ...result.branches[0], branch: "worktree" }] };
+		};
+		renderPage(stub);
+		await open(/报价审批应用使用视图/);
+		const picker = screen.getByRole("combobox", { name: en["views.ref.label"] });
+		expect(picker).toHaveTextContent(en["views.ref.worktree"]);
+		await userEvent.click(picker);
+		const named = await screen.findByRole("option", { name: "Branch worktree" });
+		expect(screen.getAllByRole("option", { name: en["views.ref.worktree"] })).toHaveLength(1);
+		await userEvent.click(named);
+		await vi.waitFor(() => expect(calls.list.at(-1)).toEqual({ ref: "worktree" }));
+		await vi.waitFor(() => expect(calls.render.at(-1)).toEqual({ view: VIEW, ref: "worktree" }));
+		expect(picker).toHaveTextContent("Branch worktree");
+		// Back on the checkout: no ref is sent, and the sentinel never reaches the server.
+		const before = calls.list.length;
+		await userEvent.click(picker);
+		await userEvent.click(await screen.findByRole("option", { name: en["views.ref.worktree"] }));
+		expect(picker).toHaveTextContent(en["views.ref.worktree"]);
+		await vi.waitFor(() => expect(calls.list.length).toBeGreaterThan(before));
+		expect(calls.list.at(-1)).toEqual({});
+		expect(JSON.stringify(calls)).not.toContain(":worktree");
+	});
+
 	it("a hostile SVG stays an inert <img>; a hostile hit IRI is never spliced into SPARQL (exit ④)", async () => {
 		const hostile =
 			'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="80" onload="window.__pwned=1"><script>window.__pwned=2</script>' +

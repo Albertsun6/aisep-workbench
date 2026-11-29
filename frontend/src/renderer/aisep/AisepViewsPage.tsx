@@ -218,7 +218,7 @@ export function AisepViewsPage({ client = modelClient }: { client?: AisepModelCl
 			{lateFailures.map(({ key, result }) => (
 				<div key={key} role="alert" className="flex items-center gap-2 border-b border-border px-6 py-2 text-xs text-destructive">
 					<div className="min-w-0 break-words">
-						<p>{t("views.layout.lateFailure", { title: result.title, branch: result.branch })}</p>
+						<p>{t("views.layout.lateFailure", { title: result.title, branch: result.branch })}</p>{" "}
 						<p>{result.kind === "conflict" ? t("views.layout.conflict") : result.message}</p>
 					</div>
 					<Button variant="ghost" size="sm" onClick={() => layout.setResult(key, undefined)}>
