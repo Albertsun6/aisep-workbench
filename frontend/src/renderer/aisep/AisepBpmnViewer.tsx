@@ -75,11 +75,11 @@ export default function AisepBpmnViewer({ xml, title, t }: { xml: string; title:
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
-			<div role="toolbar" aria-label={t("views.toolbar")} className="flex items-center gap-1 border-b border-border px-3 py-1">
+			<div role="toolbar" aria-label={t("views.toolbar")} className="flex flex-wrap items-center gap-1 border-b border-border px-3 py-1">
 				<Button variant="ghost" size="icon-sm" aria-label={t("views.zoomOut")} onClick={() => zoomBy(1 / ZOOM_STEP)}>
 					<ZoomOut aria-hidden="true" />
 				</Button>
-				<output aria-label={t("views.zoomLevelLabel")} className="w-12 text-center text-xs tabular-nums text-muted-foreground">
+				<output aria-label={t("views.zoomLevelLabel")} className="min-w-12 whitespace-nowrap text-center text-xs tabular-nums text-muted-foreground">
 					{t("views.zoomLevel", { percent: Math.round(scale * 100) })}
 				</output>
 				<Button variant="ghost" size="icon-sm" aria-label={t("views.zoomIn")} onClick={() => zoomBy(ZOOM_STEP)}>
@@ -108,13 +108,17 @@ export default function AisepBpmnViewer({ xml, title, t }: { xml: string; title:
 				</p>
 			) : null}
 			{/* White in both themes, as the SVG views: bpmn-js draws dark strokes on no background of its own. */}
+			{/* role="group", not "img": the host holds focusable children (diagram-js gives its svg tabindex="0", plus the
+			    bpmn.io link), which "img" would make presentational. Not "application" either: the viewer has no widget keys
+			    of its own (only Cmd/Ctrl combinations), and "application" would take browse mode away from the diagram's text.
+			    The focus ring sits on the host because styles.css strips outline and ring from the focused element itself. */}
 			<div className="flex min-h-0 flex-1 p-3">
 				<div
 					ref={host}
-					role="img"
+					role="group"
 					aria-label={`${t("views.bpmnViewer")}: ${title}`}
 					data-testid="aisep-bpmn-viewer"
-					className="relative min-h-0 flex-1 overflow-hidden rounded-md border border-border bg-white"
+					className="relative min-h-0 flex-1 overflow-hidden rounded-md border border-border bg-white has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring"
 				/>
 			</div>
 		</div>
