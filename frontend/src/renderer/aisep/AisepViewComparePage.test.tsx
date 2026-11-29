@@ -158,6 +158,17 @@ describe("AisepViewComparePage", () => {
 		expect(calls.render).toEqual(expect.arrayContaining([{ view: VIEW, ref: BASE }, { view: VIEW, ref: HEAD }]));
 	});
 
+	it("goes to two columns by the width of the page column, not of the window (the side bar takes part of it)", async () => {
+		const { client } = compareClient();
+		renderCompare(client);
+		const members = await screen.findByRole("region", { name: en["gate.compare.added"].replace("{{count}}", "1") });
+		const drawing = screen.getByRole("region", { name: en["gate.compare.base"].replace("{{commit}}", BASE.slice(0, 7)) });
+		for (const region of [members, drawing]) {
+			expect(region.parentElement).toHaveClass("grid-cols-1", "@3xl/compare:grid-cols-2");
+			expect(region.closest("[class~='@container/compare']")).not.toBeNull();
+		}
+	});
+
 	it("says a commit has no such view instead of drawing it (an added view: everything is added)", async () => {
 		const { client, calls } = compareClient();
 		renderCompare(client, { base: OLD });

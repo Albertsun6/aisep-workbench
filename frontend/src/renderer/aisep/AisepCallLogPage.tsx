@@ -2,7 +2,8 @@
 // (coordination/workbench-readonly-contract-20261127.md §1). Modelled on CloudTrail Event history: newest first,
 // filters, "older" by cursor, a row expands to the whole event. Diagnostic only: the log is not tamper-proof.
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Fragment, useId, useState } from "react";
+import { Fragment, useId, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { AlertTriangle, ChevronDown, ChevronRight, ScrollText } from "@/components/app-icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -72,7 +73,7 @@ export function AisepCallLogPage({ client = modelClient }: { client?: AisepModel
 				}
 			/>
 			<div className="min-h-0 flex-1 overflow-y-auto">
-				<div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-6 pt-3 pb-6">
+				<div className="@container/call-log mx-auto flex w-full max-w-6xl flex-col gap-4 px-6 pt-3 pb-6">
 					<p role="note" className="text-xs text-warning">
 						<strong className="font-medium">{t("callLog.notice.lead")}</strong>
 						{t("callLog.notice.body")}
@@ -134,6 +135,7 @@ export function AisepCallLogPage({ client = modelClient }: { client?: AisepModel
 
 function CallLogTable({ items }: { items: CallLogEntry[] }) {
 	const t = useAisepT();
+	const format = useFormat();
 	const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
 	const toggle = (offset: number) =>
 		setOpen((current) => {
@@ -167,14 +169,14 @@ function CallLogTable({ items }: { items: CallLogEntry[] }) {
 									<Pressable
 										aria-expanded={expanded}
 										onClick={() => toggle(entry.offset)}
-										className="flex items-center gap-1 rounded-sm tabular-nums focus-visible:ring-2 focus-visible:ring-ring/60"
+										className="flex items-center gap-1 rounded-sm py-1 tabular-nums focus-visible:ring-2 focus-visible:ring-ring/60"
 									>
 										{expanded ? (
 											<ChevronDown className="size-icon-sm" aria-hidden="true" />
 										) : (
 											<ChevronRight className="size-icon-sm" aria-hidden="true" />
 										)}
-										{new Date(measured.time).toLocaleString()}
+										{format.time(measured.time)}
 									</Pressable>
 								</TableCell>
 								<TableCell>
@@ -192,7 +194,7 @@ function CallLogTable({ items }: { items: CallLogEntry[] }) {
 								<TableCell>{measured.request.model ?? "—"}</TableCell>
 								<TableCell className="font-mono">{measured.target?.branch ?? "—"}</TableCell>
 								<TableCell className="tabular-nums">{measured.files.length}</TableCell>
-								<TableCell className="tabular-nums">{`${measured.durationMs} ms`}</TableCell>
+								<TableCell className="tabular-nums">{format.ms(measured.durationMs)}</TableCell>
 								<TableCell className="text-muted-foreground">
 									{client ? `${client.name} ${client.version}` : "—"}
 									<span className="ml-1 text-caption">{t("callLog.selfReported")}</span>
@@ -213,17 +215,34 @@ function CallLogTable({ items }: { items: CallLogEntry[] }) {
 	);
 }
 
+/** Times and durations in the app's language (not the browser's). */
+function useFormat() {
+	const { language } = useTranslation().i18n;
+	return useMemo(() => {
+		const date = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "medium" });
+		const duration = new Intl.NumberFormat(language, { style: "unit", unit: "millisecond" });
+		return {
+			// The log can be edited by hand: a time that does not parse is shown as it is (Intl would throw on it).
+			time: (iso: string) => (Number.isNaN(Date.parse(iso)) ? iso : date.format(new Date(iso))),
+			ms: (value: number) => duration.format(value),
+		};
+	}, [language]);
+}
+
 function CallLogDetail({ entry }: { entry: CallLogEntry }) {
 	const t = useAisepT();
+	const format = useFormat();
 	const { measured, declared } = entry;
 	const request = Object.entries(measured.request).filter(([, value]) => value !== null && !(Array.isArray(value) && value.length === 0));
 	return (
-		<div className="grid gap-4 py-1 md:grid-cols-2">
-			<section className="flex flex-col gap-2">
+		// The table scrolls sideways when the page is narrow; the detail is not tabular, so it stays in view (WCAG 1.4.10):
+		// stuck to the left edge, as wide as the page column (1rem: the cell's padding).
+		<div className="sticky left-2 grid w-[calc(100cqw-1rem)] grid-cols-1 gap-4 py-1 @3xl/call-log:grid-cols-2">
+			<section className="flex min-w-0 flex-col gap-2">
 				<h3 className="font-medium text-foreground">{t("callLog.detail.measured")}</h3>
 				<Fields
 					rows={[
-						[t("callLog.detail.duration"), `${measured.durationMs} ms`],
+						[t("callLog.detail.duration"), format.ms(measured.durationMs)],
 						[t("callLog.detail.server"), `${measured.server.profile} · ${measured.server.transport} · pid ${measured.server.pid}`],
 						[
 							t("callLog.detail.target"),
@@ -257,7 +276,7 @@ function CallLogDetail({ entry }: { entry: CallLogEntry }) {
 					<p className="text-muted-foreground">{t("callLog.detail.noFiles")}</p>
 				)}
 			</section>
-			<section className="flex flex-col gap-2">
+			<section className="flex min-w-0 flex-col gap-2">
 				<h3 className="font-medium text-foreground">{t("callLog.detail.declared")}</h3>
 				<Fields
 					rows={[

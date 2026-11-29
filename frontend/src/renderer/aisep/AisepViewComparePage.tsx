@@ -89,7 +89,7 @@ export function AisepViewComparePage({
 				}
 			/>
 			<div className="min-h-0 flex-1 overflow-y-auto">
-				<div className="flex w-full flex-col gap-4 px-6 pt-3 pb-6">
+				<div className="@container/compare flex w-full flex-col gap-4 px-6 pt-3 pb-6">
 					<a href={back} className={`${buttonVariants({ variant: "link" })} self-start text-xs`}>
 						{t(branch ? "gate.compare.backToGate" : "gate.back")}
 					</a>
@@ -133,13 +133,13 @@ function Compare({ client, view, base, head, t }: { client: AisepModelClient; vi
 					{[...changes.added, ...changes.removed].some(([iri]) => iriModel(iri) !== iriModel(view)) ? (
 						<p role="note" className="text-caption text-warning">{t("gate.compare.otherModelNote", { model: iriModel(view) ?? "" })}</p>
 					) : null}
-					<div className="grid grid-cols-1 gap-4 text-xs md:grid-cols-2">
+					<div className="grid grid-cols-1 gap-4 text-xs @3xl/compare:grid-cols-2">
 						<MemberList title={t("gate.compare.added", { count: changes.added.length })} members={changes.added} model={iriModel(view)} className="text-success" t={t} />
 						<MemberList title={t("gate.compare.removed", { count: changes.removed.length })} members={changes.removed} model={iriModel(view)} className="text-destructive" t={t} />
 					</div>
 				</>
 			)}
-			<div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+			<div className="grid grid-cols-1 gap-4 @3xl/compare:grid-cols-2">
 				<Drawing client={client} view={view} commit={base} exists={before.data?.exists} title={t("gate.compare.base", { commit: base.slice(0, 7) })} t={t} />
 				<Drawing client={client} view={view} commit={head} exists={after.data?.exists} title={t("gate.compare.head", { commit: head.slice(0, 7) })} t={t} />
 			</div>
