@@ -361,7 +361,7 @@
 	"views.layout.conflictAnnounce": "冲突：布局已被别人改过",
 	"views.layout.saved": "布局已保存。",
 	"views.layout.savedAnnounce": "已保存",
-	"views.layout.savedWarnings": "这次保存有提示（列在图的上方），有提示的布局会走合并前评审。",
+	"views.layout.savedWarnings": "这次保存有提示（列在图的上方）。只有连线穿框（[edge-crosses-node]）的提示不会让布局走合并前评审，有其他布局提示就会走。",
 	"views.layout.saveError": "保存布局失败：{{message}}",
 	"views.layout.rejected.dirty": "这条分支的工作区有未提交改动，请让代理先提交或清理再保存。",
 	"views.layout.rejected.approved": "这条分支已经批准，再改布局会让批准在合并时失效，请另开分支。",

@@ -463,7 +463,10 @@ export interface SetLayoutResult {
 	unchanged: boolean;
 	/** Keys the server dropped: not members of the view, or boundaries (their box follows their children). */
 	dropped: Iri[];
-	/** Geometry warnings that did not refuse the write (they send the PR to review before merge). */
+	/**
+	 * The gate's layout warnings that did not refuse the write, as "[<rule>] <message>". Any of them except
+	 * edge-crosses-node sends the PR to review before merge (aisep AGENTS.md, layout-only PRs, condition 4).
+	 */
 	warnings: (string | Finding)[];
 }
 /**

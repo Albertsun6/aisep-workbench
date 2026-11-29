@@ -361,7 +361,7 @@
 	"views.layout.conflictAnnounce": "충돌: 다른 사람이 레이아웃을 바꿨습니다",
 	"views.layout.saved": "레이아웃을 저장했습니다.",
 	"views.layout.savedAnnounce": "저장됨",
-	"views.layout.savedWarnings": "이번 저장에 경고가 있습니다(다이어그램 위에 표시). 경고가 있는 레이아웃은 병합 전에 검토됩니다.",
+	"views.layout.savedWarnings": "이번 저장에 경고가 있습니다(다이어그램 위에 표시). 선이 상자를 가로지르는 경고([edge-crosses-node])만으로는 레이아웃이 병합 전 검토 대상이 되지 않으며, 다른 레이아웃 경고가 있으면 대상이 됩니다.",
 	"views.layout.saveError": "레이아웃을 저장하지 못했습니다: {{message}}",
 	"views.layout.rejected.dirty": "이 브랜치의 작업 트리에 커밋되지 않은 변경이 있습니다. 에이전트에게 커밋하거나 정리하게 한 뒤 저장하세요.",
 	"views.layout.rejected.approved": "이 브랜치는 이미 승인되었습니다. 레이아웃을 바꾸면 병합 시 승인이 무효가 됩니다. 다른 브랜치를 쓰세요.",
