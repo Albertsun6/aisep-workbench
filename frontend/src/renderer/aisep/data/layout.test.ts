@@ -107,6 +107,11 @@ describe("which refs can edit a layout (design §7)", () => {
 		expect(layoutEditability("1cac09cbec36a695311081f4876677f73a41229c", branches, declared)).toEqual({ kind: "snapshot" });
 	});
 
+	it("does not call a ref a snapshot when the branch list is unavailable", () => {
+		expect(layoutEditability("feat/x", undefined, declared)).toEqual({ kind: "none" });
+		expect(layoutEditability("main", undefined, declared)).toEqual({ kind: "main" });
+	});
+
 	it("does not offer editing without the P3 fields (projections, servers before P3, BPMN)", () => {
 		const { layout: _layout, ...projection } = declared;
 		expect(layoutEditability("feat/x", branches, projection)).toEqual({ kind: "none" });

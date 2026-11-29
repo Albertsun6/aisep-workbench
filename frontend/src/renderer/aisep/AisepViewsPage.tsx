@@ -151,7 +151,11 @@ export function AisepViewsPage({ client = modelClient }: { client?: AisepModelCl
 	const [selected, setSelectedNow] = useState<Selected>();
 	const [picked, setPicked] = useState<string>();
 	const layout = useLayoutDraft();
-	/** An unsaved layout draft is lost when the view or the ref changes: ask first (design §7). */
+	/**
+	 * An unsaved layout draft is lost when the view or the ref changes: ask first (design §7). Closing the window does
+	 * not ask: in the desktop app a renderer beforeunload goes to the main process's will-prevent-unload, which only
+	 * knows chat drafts and would silently keep the window open, so that confirmation waits for a main-process hook.
+	 */
 	const leaveDraft = (): boolean => {
 		if (layout.dirty && !window.confirm(t("views.layout.leaveConfirm"))) return false;
 		layout.discard();
@@ -163,12 +167,6 @@ export function AisepViewsPage({ client = modelClient }: { client?: AisepModelCl
 	const changeRef = (next: string) => {
 		if (next !== refValue && leaveDraft()) setRefValue(next);
 	};
-	useEffect(() => {
-		if (!layout.dirty) return;
-		const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-		window.addEventListener("beforeunload", warn);
-		return () => window.removeEventListener("beforeunload", warn);
-	}, [layout.dirty]);
 	/** A declared view named in the side panel opens like one picked from the list. */
 	const openView = (iri: string) => {
 		for (const model of listing.data?.result.models ?? []) {
@@ -615,8 +613,10 @@ function SvgViewer({
 							style={{ position: "absolute", left: 0, top: 0, width: size.width, height: size.height, transformOrigin: "0 0", transform }}
 						>
 							{hits.map((hit, i) => {
-								// While editing, an element box sits at its draft place (diagram coordinates + origin).
-								const at = session && hit.kind === "element" ? draftPosition(session, hit.iri) : undefined;
+								// While editing, an element box sits at its draft place (diagram coordinates + origin). Only the
+								// first element hit of an IRI is its box (layoutBoxes); a repeat stays where it was drawn.
+								const first = hits.findIndex((h) => h.kind === "element" && h.iri === hit.iri) === i;
+								const at = session && hit.kind === "element" && first ? draftPosition(session, hit.iri) : undefined;
 								const base = at && session?.base[hit.iri];
 								const isMoved = at && base && (at.x !== base.x || at.y !== base.y);
 								const box = at ? { left: at.x + origin.x, top: at.y + origin.y } : { left: hit.x, top: hit.y };

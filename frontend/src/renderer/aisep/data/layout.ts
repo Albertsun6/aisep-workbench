@@ -85,7 +85,7 @@ export async function layoutEtag(layout: ViewLayout): Promise<string> {
 
 /**
  * Whether the layout of this rendered view can be edited on the picked ref (design §7):
- * - none: not a declared ArchiMate/C4 view (no `layout` field), or a server before P3 (no `origin`);
+ * - none: not a declared ArchiMate/C4 view (no `layout` field), a server before P3 (no `origin`), or no branch list;
  * - worktree: the server's checkout; view_set_layout needs a branch name;
  * - main: the default branch is read-only (ADR-032 第 7 款①);
  * - snapshot: an approval's headCommit (or any ref that is not a local branch);
@@ -101,6 +101,8 @@ export function layoutEditability(ref: string | undefined, branches: BranchesRes
 	const main = branches?.main.ref ?? "main";
 	const mainName = main.replace(/^refs\/(heads|remotes\/[^/]+)\//, "");
 	if (ref === main || ref === mainName) return { kind: "main" };
+	// Without the branch list (still loading, or it failed) nothing says whether the ref is a branch or a snapshot.
+	if (!branches) return { kind: "none" };
 	if (branches?.branches.some((b) => b.branch === ref)) return { kind: "editable", branch: ref };
 	return { kind: "snapshot" };
 }

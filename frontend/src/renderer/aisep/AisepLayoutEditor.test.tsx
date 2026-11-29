@@ -254,6 +254,41 @@ describe("layout editing: moving boxes", () => {
 		expect(await screen.findByText(en["views.layout.readOnly.main"])).toBeInTheDocument();
 	});
 
+	it("asks before a draft is lost to another view, and stays when the user says no", async () => {
+		const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+		const { client } = stub(async (input) => ok(input));
+		const other = { ...LIST.models[0].views[0], iri: `${M}view-other`, label: "另一个视图", render: { view: `${M}view-other` } };
+		client.listViews = async () => ({ ...LIST, models: [{ ...LIST.models[0], views: [...LIST.models[0].views, other] }] });
+		await startEditing(client);
+		drag(box("quoteApp"), 40, 0);
+		await userEvent.click(screen.getByRole("button", { name: /另一个视图/ }));
+		expect(confirm).toHaveBeenCalledWith(en["views.layout.leaveConfirm"]);
+		expect(box("quoteApp")).toHaveAttribute("data-moved", "true");
+		confirm.mockReturnValue(true);
+		await userEvent.click(screen.getByRole("button", { name: /另一个视图/ }));
+		await vi.waitFor(() => expect(screen.queryByRole("button", { name: en["views.layout.save"] })).toBeNull());
+		expect(screen.queryByRole("heading", { level: 2, name: /^• / })).toBeNull();
+	});
+
+	it("keeps 保存布局 disabled until a box has moved", async () => {
+		const { client } = stub(async (input) => ok(input));
+		await startEditing(client);
+		expect(screen.getByRole("button", { name: en["views.layout.save"] })).toBeDisabled();
+		drag(box("quoteApp"), 40, 0);
+		expect(screen.getByRole("button", { name: en["views.layout.save"] })).toBeEnabled();
+	});
+
+	it("moves only the first element hit of an IRI", async () => {
+		const twice = [...HITS, { iri: `${M}quoteApp`, kind: "element", x: 40, y: 200, width: 120, height: 60 }];
+		const { client } = stub(async (input) => ok(input), Array.from({ length: 4 }, () => ({ ...rendered(), hits: twice })));
+		await startEditing(client);
+		const [first, repeat] = screen.getAllByRole("button", { name: `Select ${M}quoteApp` });
+		drag(first, 40, 0);
+		expect(first).toHaveAttribute("data-moved", "true");
+		expect(repeat.style.left).toBe("40px");
+		expect(repeat.style.top).toBe("200px");
+	});
+
 	it("discards the draft client-side, without a call", async () => {
 		const { client, calls } = stub(async (input) => ok(input));
 		await startEditing(client);
@@ -325,6 +360,7 @@ describe("layout editing: saving (view_set_layout, design §3.1)", () => {
 		// Back in edit mode on their drawing; the old draft is not reapplied, the next save is conditional on their etag.
 		expect(await screen.findByRole("button", { name: en["views.layout.save"] })).toBeInTheDocument();
 		expect(box("quoteApp").style.left).toBe("40px");
+		drag(box("quoteApp"), 40, 0);
 		await userEvent.click(screen.getByRole("button", { name: en["views.layout.save"] }));
 		expect(calls.set.at(-1)?.ifMatch).toBe(theirs);
 		await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: en["views.layout.loadTheirs"] }));
@@ -343,6 +379,21 @@ describe("layout editing: saving (view_set_layout, design §3.1)", () => {
 		await userEvent.click(screen.getByRole("button", { name: en["views.layout.save"] }));
 		expect(await screen.findByText(en["views.layout.saved"])).toBeInTheDocument();
 		expect(sent).toBeDefined();
+		expect(screen.queryByRole("alertdialog")).toBeNull();
+	});
+
+	it("takes a CONFLICT on a retried restore, with no file left on the branch, as restored", async () => {
+		const { client } = stub(async () =>
+			Promise.reject(new AisepToolError("CONFLICT", "if-match failed", true, undefined, { reason: "if-match-failed", currentEtag: "absent" })),
+		);
+		renderPage(client);
+		await userEvent.click(await screen.findByRole("button", { name: /报价审批应用使用视图/ }));
+		await screen.findByRole("img", { name: "Layered Viewpoint" });
+		await pickRef(`Branch ${BRANCH}`);
+		await userEvent.click(await screen.findByRole("button", { name: en["views.layout.restoreAuto"] }));
+		const dialog = screen.getByRole("alertdialog", { name: en["views.layout.restoreAuto"] });
+		await userEvent.click(within(dialog).getByRole("button", { name: en["views.layout.restoreYes"] }));
+		expect(await screen.findByText(en["views.layout.saved"])).toBeInTheDocument();
 		expect(screen.queryByRole("alertdialog")).toBeNull();
 	});
 

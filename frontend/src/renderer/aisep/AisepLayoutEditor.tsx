@@ -164,8 +164,9 @@ export function LayoutEditBar({
 			saved(result.warnings.map((w) => (typeof w === "string" ? w : w.message)));
 		} catch (error) {
 			if (error instanceof AisepToolError && error.code === "CONFLICT" && error.details?.reason === "if-match-failed") {
-				// A retried save: the file on the branch is already what we sent (design §3.1), not someone else's.
-				if (layout && error.details.currentEtag === (await layoutEtag(layout))) return saved([]);
+				// A retried save: the file on the branch is already what we sent (design §3.1), not someone else's; for a
+				// restore that is no file at all.
+				if (error.details.currentEtag === (layout ? await layoutEtag(layout) : "absent")) return saved([]);
 				announce(t("views.layout.conflictAnnounce"));
 				setNotice({ kind: "conflict" });
 			} else if (error instanceof AisepToolError) {
@@ -200,7 +201,7 @@ export function LayoutEditBar({
 			<div className="flex flex-wrap items-center gap-2">
 				{editing ? (
 					<>
-						<Button size="sm" disabled={busy} onClick={save}>
+						<Button size="sm" disabled={busy || !draft.dirty} onClick={save}>
 							{t("views.layout.save")}
 						</Button>
 						<Button variant="ghost" size="sm" disabled={busy} onClick={() => (draft.discard(), setNotice(undefined))}>
