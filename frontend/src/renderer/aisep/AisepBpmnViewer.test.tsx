@@ -55,7 +55,7 @@ describe("AisepBpmnViewer", () => {
 		expect(viewer.instances).toHaveLength(1);
 		expect(viewer.instances[0].imported).toEqual([bpmnQuote.content]);
 		expect(viewer.instances[0].container).toBe(screen.getByTestId("aisep-bpmn-viewer"));
-		expect(screen.getByRole("group", { name: `${en["views.bpmnViewer"]}: 报价审批流程` })).toBeInTheDocument();
+		expect(screen.getByRole("group", { name: en["views.bpmnViewer"].replace("{{title}}", "报价审批流程") })).toHaveAccessibleDescription(en["views.bpmnKeys"]);
 		unmount();
 		expect(viewer.instances[0].destroyed).toBe(true);
 	});

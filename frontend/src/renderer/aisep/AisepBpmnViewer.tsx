@@ -6,7 +6,7 @@
 import "bpmn-js/dist/assets/diagram-js.css";
 import "bpmn-js/dist/assets/bpmn-js.css";
 import NavigatedViewer from "bpmn-js/lib/NavigatedViewer";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Download, Maximize2, ZoomIn, ZoomOut } from "@/components/app-icons";
 import { Button } from "@/components/ui/button";
 import { aoBridge } from "../lib/bridge";
@@ -26,6 +26,7 @@ function fileName(title: string): string {
 
 export default function AisepBpmnViewer({ xml, title, t }: { xml: string; title: string; t: AisepT }) {
 	const host = useRef<HTMLDivElement>(null);
+	const keysId = useId();
 	const canvas = useRef<Canvas | undefined>(undefined);
 	const [scale, setScale] = useState(1);
 	const [error, setError] = useState<unknown>();
@@ -112,15 +113,20 @@ export default function AisepBpmnViewer({ xml, title, t }: { xml: string; title:
 			    bpmn.io link), which "img" would make presentational. Not "application" either: the viewer has no widget keys
 			    of its own (only Cmd/Ctrl combinations), and "application" would take browse mode away from the diagram's text.
 			    The focus ring sits on the host because styles.css strips outline and ring from the focused element itself. */}
-			<div className="flex min-h-0 flex-1 p-3">
+			<div className="flex min-h-0 flex-1 px-3 pt-3 pb-1">
 				<div
 					ref={host}
 					role="group"
-					aria-label={`${t("views.bpmnViewer")}: ${title}`}
+					aria-label={t("views.bpmnViewer", { title })}
+					aria-describedby={keysId}
 					data-testid="aisep-bpmn-viewer"
 					className="relative min-h-0 flex-1 overflow-hidden rounded-md border border-border bg-white has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring"
 				/>
 			</div>
+			{/* The only keys NavigatedViewer binds (diagram-js KeyboardMove); it has no zoom keys, the toolbar zooms. */}
+			<p id={keysId} className="px-3 pb-2 text-caption text-muted-foreground">
+				{t("views.bpmnKeys")}
+			</p>
 		</div>
 	);
 }

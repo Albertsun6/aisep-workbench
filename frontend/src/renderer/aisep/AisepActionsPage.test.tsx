@@ -28,7 +28,12 @@ afterEach(cleanup);
 describe("AisepActionsPage", () => {
 	it("renders the sample catalogue with an 'interface not connected' notice when there is no recording", async () => {
 		renderPage(fixtureClient);
-		expect(await screen.findByText(en["sample.badge"])).toHaveAttribute("role", "status");
+		// The badge's and the loading line's live regions are there before they have anything to say (WCAG 4.1.3).
+		const live = screen.getAllByRole("status");
+		expect(live.map((node) => node.textContent)).toEqual(["", en["section.loading"]]);
+		expect(live[0]).toContainElement(await screen.findByText(en["sample.badge"]));
+		expect(screen.getAllByRole("status")).toEqual(live);
+		expect(live[1]).toBeEmptyDOMElement();
 		expect(screen.getByText(en["actions.unconnected"])).toBeInTheDocument();
 		// The source line says it is sample data, not "the catalogue merged into main".
 		expect(screen.getByText(en["actions.sourceSample"].replace("{{version}}", "0.2.0"))).toBeInTheDocument();

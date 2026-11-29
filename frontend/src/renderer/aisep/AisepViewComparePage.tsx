@@ -123,11 +123,12 @@ function Compare({ client, view, base, head, t }: { client: AisepModelClient; vi
 			<p className="font-mono text-caption text-muted-foreground">
 				{t("gate.compare.refs", { base: base.slice(0, 7), head: head.slice(0, 7) })}
 			</p>
+			<p role="status" aria-live="polite" className="text-xs text-muted-foreground empty:-mt-4">
+				{error || changes ? null : t("section.loading")}
+			</p>
 			{error ? (
 				<p role="alert" className="text-xs text-destructive"><AisepErrorText k="gate.error" error={error} /></p>
-			) : !changes ? (
-				<p role="status" className="text-xs text-muted-foreground">{t("section.loading")}</p>
-			) : (
+			) : changes ? (
 				<>
 					{/* ADR-032 §4: a hand-written arch:inView from another model is legal, but the drawing leaves it out. */}
 					{[...changes.added, ...changes.removed].some(([iri]) => iriModel(iri) !== iriModel(view)) ? (
@@ -138,7 +139,7 @@ function Compare({ client, view, base, head, t }: { client: AisepModelClient; vi
 						<MemberList title={t("gate.compare.removed", { count: changes.removed.length })} members={changes.removed} model={iriModel(view)} className="text-destructive" t={t} />
 					</div>
 				</>
-			)}
+			) : null}
 			<div className="grid grid-cols-1 gap-4 @3xl/compare:grid-cols-2">
 				<Drawing client={client} view={view} commit={base} exists={before.data?.exists} title={t("gate.compare.base", { commit: base.slice(0, 7) })} t={t} />
 				<Drawing client={client} view={view} commit={head} exists={after.data?.exists} title={t("gate.compare.head", { commit: head.slice(0, 7) })} t={t} />
@@ -212,6 +213,9 @@ function Drawing({
 	return (
 		<section aria-label={title} className="flex min-w-0 flex-col gap-1">
 			<h2 className="text-xs font-medium text-foreground">{title}</h2>
+			<p role="status" aria-live="polite" className="text-xs text-muted-foreground empty:-mt-1">
+				{exists === false || drawing.isError || drawing.data ? null : t("views.rendering")}
+			</p>
 			{exists === false ? (
 				<p className="text-xs text-muted-foreground">{t("gate.compare.absent")}</p>
 			) : drawing.isError ? (
@@ -223,9 +227,7 @@ function Drawing({
 				<div className="overflow-auto rounded-md border border-border bg-white p-2">
 					<img src={src} alt={title} className="max-w-full" />
 				</div>
-			) : (
-				<p role="status" className="text-xs text-muted-foreground">{t("views.rendering")}</p>
-			)}
+			) : null}
 		</section>
 	);
 }

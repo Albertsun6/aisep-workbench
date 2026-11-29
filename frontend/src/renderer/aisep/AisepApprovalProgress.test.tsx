@@ -37,7 +37,13 @@ describe("AisepApprovalProgress", () => {
 	it("keeps the last stage on screen when a later read fails, and says it failed", async () => {
 		const { client, state } = flakyClient();
 		renderProgress(client);
+		const live = screen.getByRole("status");
+		expect(live).toHaveTextContent(en["section.loading"]);
 		expect(await screen.findByText(en["gate.progress.stage.pending"])).toHaveAttribute("aria-current", "step");
+		// The same node then says the stage: a region that stays mounted is announced when it changes (WCAG 4.1.3).
+		expect(screen.getByRole("status")).toBe(live);
+		expect(live).toHaveTextContent(en["gate.progress.current"].replace("{{stage}}", en["gate.progress.stage.pending"]));
+		expect(live).toHaveClass("sr-only");
 		state.down = true;
 		await userEvent.click(screen.getByRole("button", { name: en["gate.progress.refresh"] }));
 		expect(await screen.findByRole("alert")).toHaveTextContent("no response from the model server");

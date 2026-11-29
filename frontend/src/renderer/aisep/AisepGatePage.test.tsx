@@ -245,6 +245,16 @@ describe("AisepGatePage", () => {
 		expect(within(check).queryByText(/^\[(Violation|Warning|Info)\]/)).toBeNull();
 	});
 
+	it("marks a violation with an icon too, not only by its colour, and nothing else", async () => {
+		renderGate(gateClient({ gate: async () => gateFail as GateResult }).client);
+		const check = await screen.findByRole("region", { name: en["gate.check.title"] });
+		const rows = await within(check).findAllByRole("listitem");
+		expect(rows.map((row) => [row.textContent?.match(/^\[(.+?)\]/)?.[1], row.querySelectorAll('svg[aria-hidden="true"]').length])).toEqual([
+			[en["gate.severity.Violation"], 1],
+			[en["gate.severity.Warning"], 0],
+		]);
+	});
+
 	it("tells the user to refresh when the branch moved on (STALE_HEAD)", async () => {
 		const e = staleHead as { code: string; message: string; hint?: string; retryable: boolean; details?: Record<string, unknown> };
 		const { client, calls } = gateClient({
@@ -313,6 +323,54 @@ describe("AisepGatePage", () => {
 		expect(within(approval).queryByRole("alert")).toBeNull();
 		await act(async () => settle.resolve(gateApproval as ApprovalResult));
 		await waitFor(() => expect(region()).toHaveTextContent(/^Recorded /));
+	});
+
+	it("keeps each section's status region mounted from loading to its answer (WCAG 4.1.3)", async () => {
+		let gate: (result: GateResult) => void = () => {};
+		let excluded: (result: QueryResult) => void = () => {};
+		const made = gateClient({ gate: () => new Promise<GateResult>((resolve) => (gate = resolve)) });
+		const query = made.client.query.bind(made.client);
+		made.client.query = (sparql, target, options) =>
+			sparql === NOT_APPROVABLE_QUERY ? new Promise<QueryResult>((resolve) => (excluded = resolve)) : query(sparql, target, options);
+		renderGate(made.client);
+		const page = screen.getByRole("status");
+		expect(page).toHaveTextContent(en["section.loading"]);
+		const check = within(await screen.findByRole("region", { name: en["gate.check.title"] })).getByRole("status");
+		const approval = screen.getByRole("region", { name: en["gate.approval.title"] });
+		const form = within(approval).getByRole("status");
+		expect(page).toBeEmptyDOMElement();
+		expect(check).toHaveTextContent(en["section.loading"]);
+		expect(form).toHaveTextContent(en["section.loading"]);
+		await act(async () => (gate(gateCheck as GateResult), excluded(gateNotApprovable as QueryResult)));
+		await within(approval).findByRole("checkbox", { name: "报价行" });
+		expect(check).toHaveTextContent(en["gate.check.pass"]);
+		expect(form).toBeEmptyDOMElement();
+		for (const node of [page, check, form]) expect(node.isConnected).toBe(true);
+		expect(within(approval).getByRole("status")).toBe(form);
+	});
+
+	it.each([
+		["nothing can be approved", viewsDiff, undefined, en["gate.approval.none"]],
+		["what cannot be approved is unreadable", diff, NOT_APPROVABLE_QUERY, en["gate.approval.notApprovableFailed"].split("{{")[0]],
+		["main's approval state is unreadable", viewsDiff, APPROVED_MODELS_QUERY, en["gate.approval.approvedModelsFailed"].split("{{")[0]],
+	])("keeps the approval status region when %s (WCAG 4.1.3)", async (_, changes, failing, text) => {
+		let read: () => void = () => {};
+		const reading = new Promise<void>((resolve) => (read = resolve));
+		const client: AisepModelClient = gateClient({ diff: async () => changes }).client;
+		const { query } = client;
+		client.query = async (...input) => {
+			if (input[0] === NOT_APPROVABLE_QUERY || input[0] === APPROVED_MODELS_QUERY) await reading;
+			if (input[0] === failing) throw new AisepToolError("QUERY_FAILED", "boom", false);
+			return query(...input);
+		};
+		renderGate(client);
+		const approval = await screen.findByRole("region", { name: en["gate.approval.title"] });
+		const live = within(approval).getByRole("status");
+		expect(live).toHaveTextContent(en["section.loading"]);
+		await act(async () => read());
+		expect(await within(approval).findByText(text, { exact: false })).toBeInTheDocument();
+		expect(within(approval).getByRole("status")).toBe(live);
+		expect(live).toBeEmptyDOMElement();
 	});
 
 	it("shows the write in progress and sends one approval however fast the buttons are clicked", async () => {
@@ -1276,6 +1334,22 @@ describe("AisepGatePage on a release approval branch", () => {
 		expect(within(approval).getByRole("button", { name: en["gate.approval.reject"] })).toBeDisabled();
 	});
 
+	it("says it is loading until origin/main's tip is read, from the region that was loading before (WCAG 4.1.3)", async () => {
+		let answer: () => void = () => {};
+		const tip = new Promise<void>((resolve) => (answer = resolve));
+		renderRelease({
+			branches: async () => (await tip, { branches: [], main: { ref: "refs/remotes/origin/main", commit: head } }),
+		});
+		const approval = await screen.findByRole("region", { name: en["gate.approval.title"] });
+		const live = within(approval).getByRole("status");
+		await within(approval).findByRole("combobox", { name: en["gate.approval.model"] });
+		expect(live).toHaveTextContent(en["section.loading"]);
+		expect(within(approval).getByRole("button", { name: en["gate.approval.approve"] })).toBeDisabled();
+		await act(async () => answer());
+		await waitFor(() => expect(live).toBeEmptyDOMElement());
+		expect(within(approval).getByRole("status")).toBe(live);
+	});
+
 	it("can neither approve nor reject while origin/main's tip cannot be read", async () => {
 		renderRelease({
 			branches: async () => {
@@ -1350,7 +1424,9 @@ describe("AisepGatePage on a release approval branch", () => {
 			</QueryClientProvider>,
 		);
 		const approval = await screen.findByRole("region", { name: en["gate.approval.title"] });
+		const live = within(approval).getByRole("status");
 		expect(await within(approval).findByRole("alert")).toHaveTextContent(en["gate.approval.releaseApproversFailed"].split("{{")[0]);
+		expect(within(approval).getByRole("status")).toBe(live);
 		expect(within(approval).queryByText(en["gate.approval.none"])).toBeNull();
 		expect(within(approval).queryByRole("button", { name: en["gate.approval.approve"] })).toBeNull();
 	});

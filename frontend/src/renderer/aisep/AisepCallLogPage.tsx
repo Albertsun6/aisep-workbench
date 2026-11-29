@@ -54,6 +54,14 @@ export function AisepCallLogPage({ client = modelClient }: { client?: AisepModel
 		{ malformed: 0, unknownVersion: 0 },
 	);
 	const commitModel = () => setModel(modelDraft.trim());
+	const emptyText: AisepMessageKey | null =
+		first?.data.log.path === null
+			? "callLog.empty.noPath"
+			: first && !first.data.log.present
+				? "callLog.empty.noLog"
+				: items.length === 0
+					? "callLog.empty.filtered"
+					: null;
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col bg-background">
@@ -64,12 +72,14 @@ export function AisepCallLogPage({ client = modelClient }: { client?: AisepModel
 					</PageTopbarTitle>
 				}
 				actions={
-					first?.sample ? (
-						<Badge role="status" variant="warning">
-							<AlertTriangle aria-hidden="true" />
-							{t("sample.badge")}
-						</Badge>
-					) : null
+					<span role="status" aria-live="polite">
+						{first?.sample ? (
+							<Badge variant="warning">
+								<AlertTriangle aria-hidden="true" />
+								{t("sample.badge")}
+							</Badge>
+						) : null}
+					</span>
 				}
 			/>
 			<div className="min-h-0 flex-1 overflow-y-auto">
@@ -104,17 +114,12 @@ export function AisepCallLogPage({ client = modelClient }: { client?: AisepModel
 							onCommit={commitModel}
 						/>
 					</div>
-					{log.isLoading ? (
-						<p role="status" className="text-xs text-muted-foreground">{t("section.loading")}</p>
-					) : log.isError ? (
+					<p role="status" aria-live="polite" className="text-xs text-muted-foreground empty:-mt-4">
+						{log.isLoading ? t("section.loading") : !log.isError && emptyText ? t(emptyText) : null}
+					</p>
+					{log.isLoading ? null : log.isError ? (
 						<p role="alert" className="text-xs text-destructive"><AisepErrorText k="gate.error" error={log.error} /></p>
-					) : first?.data.log.path === null ? (
-						<p className="text-xs text-muted-foreground">{t("callLog.empty.noPath")}</p>
-					) : first && !first.data.log.present ? (
-						<p className="text-xs text-muted-foreground">{t("callLog.empty.noLog")}</p>
-					) : items.length === 0 ? (
-						<p className="text-xs text-muted-foreground">{t("callLog.empty.filtered")}</p>
-					) : (
+					) : emptyText ? null : (
 						<CallLogTable items={items} />
 					)}
 					{skipped.malformed > 0 || skipped.unknownVersion > 0 ? (
@@ -136,6 +141,7 @@ export function AisepCallLogPage({ client = modelClient }: { client?: AisepModel
 function CallLogTable({ items }: { items: CallLogEntry[] }) {
 	const t = useAisepT();
 	const format = useFormat();
+	const detailId = useId();
 	const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
 	const toggle = (offset: number) =>
 		setOpen((current) => {
@@ -168,6 +174,7 @@ function CallLogTable({ items }: { items: CallLogEntry[] }) {
 								<TableCell title={measured.time}>
 									<Pressable
 										aria-expanded={expanded}
+										aria-controls={expanded ? `${detailId}-${entry.offset}` : undefined}
 										onClick={() => toggle(entry.offset)}
 										className="flex items-center gap-1 rounded-sm py-1 tabular-nums focus-visible:ring-2 focus-visible:ring-ring/60"
 									>
@@ -202,7 +209,7 @@ function CallLogTable({ items }: { items: CallLogEntry[] }) {
 								</TableCell>
 							</TableRow>
 							{expanded ? (
-								<TableRow>
+								<TableRow id={`${detailId}-${entry.offset}`}>
 									<TableCell colSpan={8} className="whitespace-normal">
 										<CallLogDetail entry={entry} />
 									</TableCell>
