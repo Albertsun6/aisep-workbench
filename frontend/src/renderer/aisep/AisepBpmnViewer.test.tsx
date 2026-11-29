@@ -55,9 +55,20 @@ describe("AisepBpmnViewer", () => {
 		expect(viewer.instances).toHaveLength(1);
 		expect(viewer.instances[0].imported).toEqual([bpmnQuote.content]);
 		expect(viewer.instances[0].container).toBe(screen.getByTestId("aisep-bpmn-viewer"));
-		expect(screen.getByRole("img", { name: `${en["views.bpmnViewer"]}: 报价审批流程` })).toBeInTheDocument();
+		expect(screen.getByRole("group", { name: `${en["views.bpmnViewer"]}: 报价审批流程` })).toBeInTheDocument();
 		unmount();
 		expect(viewer.instances[0].destroyed).toBe(true);
+	});
+
+	// Class pins only (jsdom has no layout or :has()-driven paint); the widths and the ring were measured in the web app.
+	it("wraps its toolbar, keeps the zoom level on one line, and rings the canvas on keyboard focus", () => {
+		render(<AisepBpmnViewer xml={bpmnQuote.content} title={bpmnQuote.title} t={t} />);
+		expect(screen.getByRole("toolbar", { name: en["views.toolbar"] })).toHaveClass("flex-wrap");
+		const level = screen.getByLabelText(en["views.zoomLevelLabel"]);
+		expect(level).toHaveClass("min-w-12", "whitespace-nowrap");
+		expect(level).not.toHaveClass("w-12");
+		expect(screen.getByTestId("aisep-bpmn-viewer")).toHaveClass("has-[:focus-visible]:ring-2", "has-[:focus-visible]:ring-ring");
+		expect(screen.queryByRole("img")).not.toBeInTheDocument();
 	});
 
 	it("downloads the server's XML byte for byte as a .bpmn file", async () => {

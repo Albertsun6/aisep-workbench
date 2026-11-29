@@ -143,8 +143,10 @@ describe("AisepGatePage", () => {
 		await waitFor(() => expect(approve).toBeEnabled());
 		await userEvent.click(approve);
 		const approval = screen.getByRole("region", { name: en["gate.approval.title"] });
-		expect(await within(approval).findByRole("status")).toHaveTextContent(
-			`Recorded ${gateApproval.approval.iri.slice(M.length)} in commit ${gateApproval.commit.slice(0, 7)}.`,
+		await waitFor(() =>
+			expect(within(approval).getByRole("status")).toHaveTextContent(
+				`Recorded ${gateApproval.approval.iri.slice(M.length)} in commit ${gateApproval.commit.slice(0, 7)}.`,
+			),
 		);
 		expect(calls.approve).toEqual([
 			{
@@ -253,6 +255,38 @@ describe("AisepGatePage", () => {
 		await waitFor(() => expect(calls.approve).toHaveLength(2));
 	});
 
+	it("announces writing, failed and recorded from a status region that is there before the first click (WCAG 4.1.3)", async () => {
+		let settle: { resolve: (result: ApprovalResult) => void; reject: (error: Error) => void } = { resolve: () => {}, reject: () => {} };
+		const { client } = gateClient({
+			recordApproval: () => new Promise<ApprovalResult>((resolve, reject) => (settle = { resolve, reject })),
+		});
+		renderGate(client);
+		const approval = await screen.findByRole("region", { name: en["gate.approval.title"] });
+		await chooseApprover(approval, "评审人");
+		const approve = within(approval).getByRole("button", { name: en["gate.approval.approve"] });
+		await waitFor(() => expect(approve).toBeEnabled());
+		// Still the same node after each step: only its text changes, so a screen reader announces it.
+		const live = within(approval).getByRole("status");
+		const region = () => (expect(within(approval).getByRole("status")).toBe(live), live);
+		expect(live).toHaveAttribute("aria-live", "polite");
+		expect(live).toBeEmptyDOMElement();
+
+		await userEvent.click(approve);
+		await waitFor(() => expect(region()).toHaveTextContent(en["gate.approval.writing"]));
+		await act(async () => settle.reject(new Error("socket hang up")));
+		// A failure is announced once, as an alert outside the status region.
+		const alert = await within(approval).findByRole("alert");
+		expect(alert).toHaveTextContent("socket hang up");
+		expect(region()).toBeEmptyDOMElement();
+		expect(live).not.toContainElement(alert);
+
+		await userEvent.click(approve);
+		await waitFor(() => expect(region()).toHaveTextContent(en["gate.approval.writing"]));
+		expect(within(approval).queryByRole("alert")).toBeNull();
+		await act(async () => settle.resolve(gateApproval as ApprovalResult));
+		await waitFor(() => expect(region()).toHaveTextContent(/^Recorded /));
+	});
+
 	it("shows the write in progress and sends one approval however fast the buttons are clicked", async () => {
 		let finish: (result: ApprovalResult) => void = () => {};
 		const { client, calls } = gateClient({
@@ -270,7 +304,7 @@ describe("AisepGatePage", () => {
 			fireEvent.click(reject);
 		});
 		const approval = screen.getByRole("region", { name: en["gate.approval.title"] });
-		expect(await within(approval).findByRole("status")).toHaveTextContent(en["gate.approval.writing"]);
+		await waitFor(() => expect(within(approval).getByRole("status")).toHaveTextContent(en["gate.approval.writing"]));
 		expect(approve).toBeDisabled();
 		expect(reject).toBeDisabled();
 		fireEvent.click(approve);

@@ -202,6 +202,8 @@
 	"views.fixtureNotice": "예시 데이터 사용 중: 모델 서버에 연결되지 않았습니다. 아래 뷰는 실제 모델에서 기록했습니다.",
 	"views.fallbackNotice": "예시 데이터 사용 중: 모델 서버에 아직 뷰 도구(model_list_views)가 없습니다. 아래 뷰는 실제 모델에서 기록했습니다.",
 	"views.listLabel": "모델별 뷰",
+	"views.collapseList": "뷰 목록 숨기기",
+	"views.expandList": "뷰 목록 표시",
 	"views.loading": "뷰를 불러오는 중…",
 	"views.loadError": "뷰를 불러오지 못했습니다: {{message}}",
 	"views.empty": "아직 그릴 수 있는 뷰가 없습니다.",

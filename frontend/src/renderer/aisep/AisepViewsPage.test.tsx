@@ -142,6 +142,26 @@ describe("AisepViewsPage list", () => {
 		expect(screen.queryByText(en["views.fallbackNotice"])).toBeNull();
 	});
 
+	// jsdom does no layout: this pins the toggle's state and the classes that hide the list only below @4xl.
+	it("folds the list away in a narrow page and back, by keyboard; from @4xl the list stays and the rail goes", async () => {
+		renderPage();
+		const list = await screen.findByRole("navigation", { name: en["views.listLabel"] });
+		const toggle = screen.getByRole("button", { name: en["views.collapseList"] });
+		expect(toggle).toHaveAttribute("aria-expanded", "true");
+		expect(toggle).toHaveAttribute("aria-controls", list.id);
+		expect(toggle.parentElement).toHaveClass("@4xl/views-page:hidden");
+		expect(toggle.parentElement?.parentElement).toHaveClass("@container/views-page");
+		expect(list).not.toHaveClass("hidden");
+		toggle.focus();
+		await userEvent.keyboard("{Enter}");
+		expect(toggle).toHaveAccessibleName(en["views.expandList"]);
+		expect(toggle).toHaveAttribute("aria-expanded", "false");
+		expect(list).toHaveClass("hidden", "@4xl/views-page:block");
+		await userEvent.keyboard(" ");
+		expect(toggle).toHaveAttribute("aria-expanded", "true");
+		expect(list).not.toHaveClass("hidden");
+	});
+
 	it("says so when no model has a view", async () => {
 		renderPage(liveClient({ listViews: async () => ({ models: [MIXED.models[1]], source: MIXED.source }) }));
 		expect(await screen.findByText(en["views.empty"])).toBeInTheDocument();
@@ -370,6 +390,16 @@ describe("AisepViewsPage viewer", () => {
 		await open(/Layered Viewpoint/);
 		expect(await screen.findByText("视图里没有元素")).toBeInTheDocument();
 		expect(screen.getByText(en["views.warnings"])).toBeInTheDocument();
+	});
+
+	it("lets a long IRI in a warning wrap instead of running off a narrow page", async () => {
+		const iri = "https://example.org/aisep/procurement/quote-approval#AVeryLongLocalNameWithoutAnyBreakOpportunity";
+		const warned: RenderedView = { ...(layered as RenderedView), warnings: [`视图引用了不存在的元素 <${iri}>`] };
+		renderPage(liveClient({ renderView: async () => warned }));
+		await open(/Layered Viewpoint/);
+		const item = await screen.findByText(iri, { exact: false });
+		// Only a guard against regressions (jsdom does no layout); any element between the item and the header may carry it.
+		expect(item.closest(".wrap-anywhere")).toHaveClass("min-w-0");
 	});
 
 	it("explains a missing Node/elkjs in plain words, with the server's fix", async () => {

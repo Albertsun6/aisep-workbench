@@ -130,7 +130,7 @@ describe.skipIf(!AISEP_ROOT)("AisepGatePage against a real AISEP MCP Server", ()
 		await waitFor(() => expect(approve).toBeEnabled(), { timeout: 30_000 });
 		await userEvent.click(approve);
 		// record_approval runs the full gate again on headCommit (§5.9 step 3).
-		expect(await within(approval).findByRole("status", {}, { timeout: 500_000 })).toHaveTextContent(/approval-/);
+		await waitFor(() => expect(within(approval).getByRole("status")).toHaveTextContent(/approval-/), { timeout: 500_000 });
 
 		expect(approvals).toEqual([
 			expect.objectContaining({

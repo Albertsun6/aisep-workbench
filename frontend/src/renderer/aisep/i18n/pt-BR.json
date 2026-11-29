@@ -202,6 +202,8 @@
 	"views.fixtureNotice": "Usando dados de exemplo: o servidor de modelos não está conectado. Estas visões foram gravadas dos modelos reais.",
 	"views.fallbackNotice": "Usando dados de exemplo: o servidor de modelos ainda não tem as ferramentas de visões (model_list_views). Estas visões foram gravadas dos modelos reais.",
 	"views.listLabel": "Visões por modelo",
+	"views.collapseList": "Ocultar a lista de visões",
+	"views.expandList": "Mostrar a lista de visões",
 	"views.loading": "Carregando visões…",
 	"views.loadError": "Não foi possível carregar as visões: {{message}}",
 	"views.empty": "Nenhum modelo tem ainda uma visão para desenhar.",

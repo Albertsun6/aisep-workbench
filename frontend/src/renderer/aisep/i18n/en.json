@@ -202,6 +202,8 @@
 	"views.fixtureNotice": "Using example data: the model server is not connected. These views were recorded from the real models.",
 	"views.fallbackNotice": "Using example data: the model server has no view tools yet (model_list_views). These views were recorded from the real models.",
 	"views.listLabel": "Views by model",
+	"views.collapseList": "Hide the view list",
+	"views.expandList": "Show the view list",
 	"views.loading": "Loading views…",
 	"views.loadError": "Could not load the views: {{message}}",
 	"views.empty": "No model has a view to draw yet.",

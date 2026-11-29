@@ -9,7 +9,7 @@
 // with the arrow keys and the X/Y fields) and saved with view_set_layout; the draft stays in the page until then.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
-import { Download, LayoutGrid, Maximize2, ZoomIn, ZoomOut } from "@/components/app-icons";
+import { Download, LayoutGrid, Maximize2, PanelLeft, ZoomIn, ZoomOut } from "@/components/app-icons";
 import { Button } from "@/components/ui/button";
 import { Pressable } from "@/components/ui/pressable";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -175,6 +175,9 @@ export function AisepViewsPage({ client = modelClient }: { client?: AisepModelCl
 		}
 	};
 	const listed = new Set(listing.data?.result.models.flatMap((model) => model.views.map((view) => view.iri)) ?? []);
+	/** Only a narrow page can hide the list; from @4xl it is always there, whatever this says. */
+	const [listOpen, setListOpen] = useState(true);
+	const listId = useId();
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col bg-background">
@@ -191,8 +194,28 @@ export function AisepViewsPage({ client = modelClient }: { client?: AisepModelCl
 					{t(listing.data?.fallback ? "views.fallbackNotice" : "views.fixtureNotice")}
 				</p>
 			) : null}
-			<div className="flex min-h-0 flex-1">
-				<nav aria-label={t("views.listLabel")} className="w-72 shrink-0 overflow-y-auto border-r border-border px-3 py-3">
+			{/*
+			  In a narrow page the list can be folded away to give the diagram the width (like VS Code's side bar); the
+			  toggle stays put in a thin rail. From @4xl there is room for both: no rail, and the list is always shown.
+			*/}
+			<div className="@container/views-page flex min-h-0 flex-1">
+				<div className="shrink-0 border-r border-border px-1 py-3 @4xl/views-page:hidden">
+					<Button
+						variant="quiet"
+						size="icon-sm"
+						aria-label={t(listOpen ? "views.collapseList" : "views.expandList")}
+						aria-expanded={listOpen}
+						aria-controls={listId}
+						onClick={() => setListOpen((open) => !open)}
+					>
+						<PanelLeft aria-hidden="true" />
+					</Button>
+				</div>
+				<nav
+					id={listId}
+					aria-label={t("views.listLabel")}
+					className={`w-72 shrink-0 overflow-y-auto border-r border-border px-3 py-3${listOpen ? "" : " hidden @4xl/views-page:block"}`}
+				>
 					{listing.isLoading ? <p className="text-xs text-muted-foreground">{t("views.loading")}</p> : null}
 					{listing.isError ? (
 						<p role="alert" className="text-xs text-destructive">
@@ -378,7 +401,7 @@ function ViewPane({
 					{t("views.counts", { elements: elementCount, relationships: relationshipCount })}
 				</span>
 				{warnings.length > 0 ? (
-					<div className="w-full text-xs text-warning">
+					<div className="w-full min-w-0 text-xs text-warning wrap-anywhere">
 						<span className="font-medium">{t("views.warnings")}</span>
 						<ul className="list-disc pl-4">
 							{warnings.map((warning) => (
