@@ -181,24 +181,32 @@ export function AisepViewsPage({ client = modelClient }: { client?: AisepModelCl
 						<ModelGroup key={model.model} model={model} selected={selected?.key} onSelect={setSelected} t={t} />
 					))}
 				</nav>
-				<main className="flex min-w-0 flex-1 flex-col">
-					{selected ? (
-						<ViewPane client={source} selected={selected} refValue={refValue} picked={picked} onPick={setPicked} t={t} />
-					) : (
-						<p className="px-6 pt-6 text-xs text-muted-foreground">{t("views.pick")}</p>
-					)}
-				</main>
-				{picked ? (
-					<ElementPanel
-						client={source}
-						iri={picked}
-						refValue={refValue}
-						listed={listed}
-						onOpenView={openView}
-						onClose={() => setPicked(undefined)}
-						t={t}
-					/>
-				) : null}
+				{/*
+				  The diagram and the element panel sit side by side only when there is room for both; in a narrow pane
+				  the panel goes under the diagram instead of squeezing it (and its toolbar) to nothing.
+				*/}
+				<div className="@container/views-body flex min-w-0 flex-1">
+					<div className="flex min-h-0 min-w-0 flex-1 flex-col @2xl/views-body:flex-row">
+						<main className="flex min-h-0 min-w-0 flex-1 flex-col">
+							{selected ? (
+								<ViewPane client={source} selected={selected} refValue={refValue} picked={picked} onPick={setPicked} t={t} />
+							) : (
+								<p className="px-6 pt-6 text-xs text-muted-foreground">{t("views.pick")}</p>
+							)}
+						</main>
+						{picked ? (
+							<ElementPanel
+								client={source}
+								iri={picked}
+								refValue={refValue}
+								listed={listed}
+								onOpenView={openView}
+								onClose={() => setPicked(undefined)}
+								t={t}
+							/>
+						) : null}
+					</div>
+				</div>
 			</div>
 		</div>
 	);
@@ -438,7 +446,7 @@ function SvgViewer({
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
-			<div role="toolbar" aria-label={t("views.toolbar")} className="flex items-center gap-1 border-b border-border px-3 py-1">
+			<div role="toolbar" aria-label={t("views.toolbar")} className="flex flex-wrap items-center gap-1 border-b border-border px-3 py-1">
 				<Button variant="ghost" size="icon-sm" aria-label={t("views.zoomOut")} onClick={() => zoomTo(scale / ZOOM_STEP)}>
 					<ZoomOut aria-hidden="true" />
 				</Button>
@@ -622,7 +630,7 @@ function ElementPanel({
 	});
 	const d = details.data;
 	return (
-		<aside aria-label={t("views.element.label")} className="flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-l border-border px-4 py-3 text-xs">
+		<aside aria-label={t("views.element.label")} className="flex max-h-[45%] w-full shrink-0 flex-col gap-3 overflow-y-auto border-t border-border px-4 py-3 text-xs @2xl/views-body:max-h-none @2xl/views-body:w-80 @2xl/views-body:border-t-0 @2xl/views-body:border-l">
 			<div className="flex items-start justify-between gap-2">
 				<h2 className="text-sm font-semibold text-foreground">{d?.prefLabels[0]?.value ?? localName(iri)}</h2>
 				<Button variant="ghost" size="sm" onClick={onClose}>
