@@ -411,6 +411,8 @@ function ViewPane({
 	});
 	const sessionKey = `${selected.key}|${refValue}`;
 	const reload = async () => {
+		// Out of date from now on: leaving cancels the read, and coming back must not take the old drawing for fresh.
+		await queryClient.invalidateQueries({ queryKey: renderQueryKey, exact: true, refetchType: "none" });
 		await queryClient.refetchQueries({ queryKey: renderQueryKey, exact: true });
 		const fresh = queryClient.getQueryData<RenderedView>(renderQueryKey);
 		return fresh?.format === "bpmn-xml" ? undefined : fresh;
@@ -463,6 +465,7 @@ function ViewPane({
 					sessionKey={sessionKey}
 					viewIri={selected.render.view}
 					rendered={view.data}
+					fetching={view.isFetching}
 					editability={editability}
 					name={name}
 					reload={reload}

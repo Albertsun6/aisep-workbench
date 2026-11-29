@@ -119,8 +119,8 @@ const ok = (input: SetLayoutInput, extra: Partial<SetLayoutResult> = {}): SetLay
 	...extra,
 });
 
-function renderPage(client: AisepModelClient) {
-	const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderPage(client: AisepModelClient, queries: { staleTime?: number } = {}) {
+	const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, ...queries } } });
 	return render(
 		<QueryClientProvider client={queryClient}>
 			<AisepViewsPage client={client} />
@@ -133,13 +133,20 @@ async function pickRef(name: string) {
 	await userEvent.click(await screen.findByRole("option", { name }));
 }
 
+/** A button once it can be pressed (a view just opened may still be read again). */
+async function enabled(name: string) {
+	const button = await screen.findByRole("button", { name });
+	await vi.waitFor(() => expect(button).toBeEnabled());
+	return button;
+}
+
 /** Opens the view on the editable branch and enters edit mode. */
-async function startEditing(client: AisepModelClient) {
-	const page = renderPage(client);
+async function startEditing(client: AisepModelClient, queries?: { staleTime?: number }) {
+	const page = renderPage(client, queries);
 	await userEvent.click(await screen.findByRole("button", { name: /报价审批应用使用视图/ }));
 	await screen.findByRole("img", { name: "Layered Viewpoint" });
 	await pickRef(`Branch ${BRANCH}`);
-	await userEvent.click(await screen.findByRole("button", { name: en["views.layout.edit"] }));
+	await userEvent.click(await enabled(en["views.layout.edit"]));
 	await screen.findAllByRole("button", { name: "Select 报价应用" }); // the labels of this ref are in
 	return page;
 }
@@ -390,7 +397,7 @@ describe("layout editing: saving (view_set_layout, design §3.1)", () => {
 		await userEvent.click(await screen.findByRole("button", { name: /报价审批应用使用视图/ }));
 		await screen.findByRole("img", { name: "Layered Viewpoint" });
 		await pickRef(`Branch ${BRANCH}`);
-		await userEvent.click(await screen.findByRole("button", { name: en["views.layout.restoreAuto"] }));
+		await userEvent.click(await enabled(en["views.layout.restoreAuto"]));
 		expect(calls.set).toEqual([]);
 		const dialog = screen.getByRole("alertdialog", { name: en["views.layout.restoreAuto"] });
 		await userEvent.click(within(dialog).getByRole("button", { name: en["views.layout.restoreYes"] }));
@@ -405,7 +412,7 @@ describe("layout editing: saving (view_set_layout, design §3.1)", () => {
 	const visitBoth = async () => {
 		for (const name of [/另一个视图/, /报价审批应用使用视图/]) {
 			await userEvent.click(screen.getByRole("button", { name }));
-			await screen.findByRole("button", { name: en["views.layout.edit"] });
+			await enabled(en["views.layout.edit"]);
 		}
 	};
 
@@ -414,7 +421,7 @@ describe("layout editing: saving (view_set_layout, design §3.1)", () => {
 		client.listViews = twoViews;
 		await startEditing(client);
 		await visitBoth();
-		await userEvent.click(screen.getByRole("button", { name: en["views.layout.restoreAuto"] }));
+		await userEvent.click(await enabled(en["views.layout.restoreAuto"]));
 		expect(screen.getByRole("alertdialog", { name: en["views.layout.restoreAuto"] })).toBeInTheDocument();
 		await userEvent.click(screen.getByRole("button", { name: /另一个视图/ }));
 		expect(await screen.findByRole("button", { name: en["views.layout.restoreAuto"] })).toBeInTheDocument();
@@ -429,11 +436,11 @@ describe("layout editing: saving (view_set_layout, design §3.1)", () => {
 		client.listViews = twoViews;
 		await startEditing(client);
 		await visitBoth();
-		await userEvent.click(await screen.findByRole("button", { name: en["views.layout.edit"] }));
+		await userEvent.click(await enabled(en["views.layout.edit"]));
 		drag(box("quoteApp"), 40, 0);
 		await userEvent.click(screen.getByRole("button", { name: en["views.layout.save"] }));
 		await userEvent.click(screen.getByRole("button", { name: /另一个视图/ }));
-		await userEvent.click(await screen.findByRole("button", { name: en["views.layout.edit"] }));
+		await userEvent.click(await enabled(en["views.layout.edit"]));
 		drag(box("quoteApp"), 0, 40);
 		const renders = calls.render.length;
 		finish?.();
@@ -451,7 +458,7 @@ describe("layout editing: saving (view_set_layout, design §3.1)", () => {
 		client.listViews = twoViews;
 		await startEditing(client);
 		await visitBoth();
-		await userEvent.click(screen.getByRole("button", { name: en["views.layout.edit"] }));
+		await userEvent.click(await enabled(en["views.layout.edit"]));
 		drag(box("quoteApp"), 40, 0);
 		await userEvent.click(screen.getByRole("button", { name: en["views.layout.save"] }));
 		await userEvent.click(screen.getByRole("button", { name: /另一个视图/ }));
@@ -463,8 +470,7 @@ describe("layout editing: saving (view_set_layout, design §3.1)", () => {
 	it("A→B→A while A is being saved: A cannot be edited, saved or restored until its answer is in", async () => {
 		const { calls, finish } = await saveAndLeave(async (input) => ok(input));
 		expect(window.confirm).toHaveBeenLastCalledWith(en["views.layout.leaveSaving"]);
-		// B itself is free.
-		expect(screen.getByRole("button", { name: en["views.layout.edit"] })).toBeEnabled();
+		await enabled(en["views.layout.edit"]); // B itself is free
 		await back();
 		expect(screen.getByText(en["views.layout.saving"])).toBeInTheDocument();
 		const edit = screen.getByRole("button", { name: en["views.layout.edit"] });
@@ -488,7 +494,7 @@ describe("layout editing: saving (view_set_layout, design §3.1)", () => {
 		client.listViews = twoViews;
 		await startEditing(client);
 		await visitBoth();
-		await userEvent.click(screen.getByRole("button", { name: en["views.layout.restoreAuto"] }));
+		await userEvent.click(await enabled(en["views.layout.restoreAuto"]));
 		await userEvent.click(screen.getByRole("button", { name: en["views.layout.restoreYes"] }));
 		await userEvent.click(screen.getByRole("button", { name: /另一个视图/ }));
 		await back();
@@ -501,7 +507,7 @@ describe("layout editing: saving (view_set_layout, design §3.1)", () => {
 
 	it("nothing moves while the draft is being saved, so the answer is about what was sent", async () => {
 		let finish = () => {};
-		const { client } = stub((input) => new Promise((_, reject) => (finish = () => reject(new AisepToolError("DIRTY_WORKTREE", "refused", false, undefined, { reason: "dirty-worktree" })))));
+		const { client } = stub(() => new Promise((_, reject) => (finish = () => reject(new AisepToolError("DIRTY_WORKTREE", "refused", false, undefined, { reason: "dirty-worktree" })))));
 		await startEditing(client);
 		await userEvent.click(box("quoteApp"));
 		drag(box("quoteApp"), 40, 0);
@@ -531,7 +537,7 @@ describe("layout editing: saving (view_set_layout, design §3.1)", () => {
 		expect(screen.getAllByRole("alert")).toHaveLength(1);
 		expect(screen.getByRole("alert")).toHaveTextContent(en["views.layout.rejected.dirty"]);
 		expect(screen.getByRole("alert")).not.toHaveTextContent("Layered Viewpoint");
-		expect(screen.getByRole("button", { name: en["views.layout.edit"] })).toBeEnabled();
+		await enabled(en["views.layout.edit"]);
 		// Seen there: it does not follow the user to the other view.
 		await userEvent.click(screen.getByRole("button", { name: /另一个视图/ }));
 		expect(screen.queryByRole("alert")).toBeNull();
@@ -548,27 +554,63 @@ describe("layout editing: saving (view_set_layout, design §3.1)", () => {
 		expect(screen.queryByRole("alert")).toBeNull();
 	});
 
-	it("does not start editing another view when 基于对方版本重新编辑 returns after the user left", async () => {
+	it("does not start editing on its own when the user left while 基于对方版本重新编辑 was reading", async () => {
 		const conflict = new AisepToolError("CONFLICT", "if-match failed", true, undefined, { reason: "if-match-failed", currentEtag: "e".repeat(64) });
 		const { client } = stub(async () => Promise.reject(conflict));
 		client.listViews = twoViews;
 		await startEditing(client);
 		await visitBoth();
-		await userEvent.click(screen.getByRole("button", { name: en["views.layout.edit"] }));
+		await userEvent.click(await enabled(en["views.layout.edit"]));
 		drag(box("quoteApp"), 40, 0);
 		await userEvent.click(screen.getByRole("button", { name: en["views.layout.save"] }));
 		const dialog = await screen.findByRole("alertdialog");
+		const read = client.renderView;
+		client.renderView = () => new Promise(() => undefined);
+		await userEvent.click(within(dialog).getByRole("button", { name: en["views.layout.reeditTheirs"] }));
+		client.renderView = read;
+		await userEvent.click(screen.getByRole("button", { name: /另一个视图/ }));
+		await enabled(en["views.layout.edit"]);
+		await back();
+		expect(await enabled(en["views.layout.edit"])).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: en["views.layout.save"] })).toBeNull();
+	});
+
+	it("reads the saved view again on the way back when leaving cut the redraw short", async () => {
+		const { client } = stub(async (input) => ok(input));
+		client.listViews = twoViews;
+		await startEditing(client, { staleTime: 60_000 }); // the app keeps a drawing fresh for a while, too
+		await visitBoth();
+		await userEvent.click(await enabled(en["views.layout.edit"]));
+		drag(box("quoteApp"), 40, 0);
+		let redraws = 0;
+		const read = client.renderView;
+		client.renderView = () => (redraws++, new Promise(() => undefined));
+		await userEvent.click(screen.getByRole("button", { name: en["views.layout.save"] }));
+		expect(await screen.findByText(en["views.layout.saved"])).toBeInTheDocument();
+		await userEvent.click(screen.getByRole("button", { name: /另一个视图/ }));
+		expect(redraws).toBe(1);
+		let redraw = () => {};
+		client.renderView = () => (redraws++, new Promise((resolve) => (redraw = () => resolve(rendered("e".repeat(64))))));
+		await back();
+		expect(redraws).toBe(2);
+		expect(screen.getByRole("button", { name: en["views.layout.edit"] })).toBeDisabled();
+		redraw();
+		await enabled(en["views.layout.edit"]);
+		client.renderView = read;
+	});
+
+	it("does not start a draft from a drawing that is being read again", async () => {
+		const { client } = stub(async (input) => ok(input));
+		client.listViews = twoViews;
+		await startEditing(client);
+		await visitBoth();
 		let redraw = () => {};
 		client.renderView = () => new Promise((resolve) => (redraw = () => resolve(rendered("e".repeat(64)))));
-		await userEvent.click(within(dialog).getByRole("button", { name: en["views.layout.reeditTheirs"] }));
-		const redrawn = redraw;
-		await userEvent.click(screen.getByRole("button", { name: /另一个视图/ }));
-		await userEvent.click(await screen.findByRole("button", { name: en["views.layout.edit"] }));
-		drag(box("quoteApp"), 0, 40);
-		redrawn();
-		await new Promise((resolve) => setTimeout(resolve, 20));
-		expect(box("quoteApp")).toHaveAttribute("data-moved", "true");
-		expect(screen.getByRole("button", { name: en["views.layout.save"] })).toBeEnabled();
+		await userEvent.click(screen.getByRole("button", { name: /另一个视图/ })); // cached, read again in the background
+		expect(screen.getByRole("button", { name: en["views.layout.edit"] })).toBeDisabled();
+		expect(screen.getByRole("button", { name: en["views.layout.restoreAuto"] })).toBeDisabled();
+		redraw();
+		await enabled(en["views.layout.edit"]);
 	});
 
 	it("does not carry a view's announcement over to another view", async () => {
@@ -577,7 +619,7 @@ describe("layout editing: saving (view_set_layout, design §3.1)", () => {
 		client.listViews = twoViews;
 		await startEditing(client);
 		await visitBoth();
-		await userEvent.click(screen.getByRole("button", { name: en["views.layout.edit"] }));
+		await userEvent.click(await enabled(en["views.layout.edit"]));
 		drag(box("quoteApp"), 40, 0);
 		expect(screen.getByRole("status", { name: "" })).toHaveTextContent("Moved 报价应用 to 64, 8");
 		await userEvent.click(screen.getByRole("button", { name: /另一个视图/ }));
@@ -651,7 +693,7 @@ describe("layout editing: saving (view_set_layout, design §3.1)", () => {
 		await userEvent.click(await screen.findByRole("button", { name: /报价审批应用使用视图/ }));
 		await screen.findByRole("img", { name: "Layered Viewpoint" });
 		await pickRef(`Branch ${BRANCH}`);
-		await userEvent.click(await screen.findByRole("button", { name: en["views.layout.restoreAuto"] }));
+		await userEvent.click(await enabled(en["views.layout.restoreAuto"]));
 		const dialog = screen.getByRole("alertdialog", { name: en["views.layout.restoreAuto"] });
 		await userEvent.click(within(dialog).getByRole("button", { name: en["views.layout.restoreYes"] }));
 		expect(await screen.findByText(en["views.layout.saved"])).toBeInTheDocument();

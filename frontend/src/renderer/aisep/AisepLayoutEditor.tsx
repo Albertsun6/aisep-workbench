@@ -171,6 +171,7 @@ export function LayoutEditBar({
 	sessionKey,
 	viewIri,
 	rendered,
+	fetching,
 	editability,
 	name,
 	reload,
@@ -182,6 +183,8 @@ export function LayoutEditBar({
 	sessionKey: string;
 	viewIri: Iri;
 	rendered: RenderedSvgView;
+	/** The drawing on screen is being read again: neither it nor its etag is to start from. */
+	fetching: boolean;
 	editability: LayoutEditability;
 	/** An element's name, for the refusals that name elements. */
 	name: (iri: Iri) => string;
@@ -302,7 +305,7 @@ export function LayoutEditBar({
 						<span className="text-muted-foreground">{t("views.layout.editingHint")}</span>
 					</>
 				) : (
-					<Button variant="outline" size="sm" disabled={busy || unsafe} onClick={() => (draft.setResult(sessionKey, undefined), begin(rendered))}>
+					<Button variant="outline" size="sm" disabled={busy || fetching || unsafe} onClick={() => (draft.setResult(sessionKey, undefined), begin(rendered))}>
 						{t("views.layout.edit")}
 					</Button>
 				)}
@@ -310,7 +313,7 @@ export function LayoutEditBar({
 					<Button
 						variant="ghost"
 						size="sm"
-						disabled={busy || unsafe}
+						disabled={busy || fetching || unsafe}
 						onClick={() => (draft.setResult(sessionKey, undefined), setConfirmRestore(true))}
 					>
 						{t("views.layout.restoreAuto")}
@@ -333,7 +336,7 @@ export function LayoutEditBar({
 					<Button
 						size="sm"
 						variant="destructive"
-						disabled={busy}
+						disabled={busy || fetching}
 						onClick={() => void write(null, draft.session?.key === sessionKey ? draft.session.etag : (rendered.layout?.etag ?? "absent"))}
 					>
 						{t("views.layout.restoreYes")}
