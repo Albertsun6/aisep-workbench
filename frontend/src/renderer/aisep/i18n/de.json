@@ -202,6 +202,8 @@
 	"views.fixtureNotice": "Beispieldaten: Der Modellserver ist nicht verbunden. Diese Ansichten wurden aus den echten Modellen aufgezeichnet.",
 	"views.fallbackNotice": "Beispieldaten: Der Modellserver hat noch keine Ansichts-Tools (model_list_views). Diese Ansichten wurden aus den echten Modellen aufgezeichnet.",
 	"views.listLabel": "Ansichten nach Modell",
+	"views.collapseList": "Ansichtsliste ausblenden",
+	"views.expandList": "Ansichtsliste einblenden",
 	"views.loading": "Ansichten werden geladen…",
 	"views.loadError": "Ansichten konnten nicht geladen werden: {{message}}",
 	"views.empty": "Noch kein Modell hat eine zeichenbare Ansicht.",

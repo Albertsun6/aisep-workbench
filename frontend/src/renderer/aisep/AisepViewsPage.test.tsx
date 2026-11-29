@@ -142,6 +142,26 @@ describe("AisepViewsPage list", () => {
 		expect(screen.queryByText(en["views.fallbackNotice"])).toBeNull();
 	});
 
+	// jsdom does no layout: this pins the toggle's state and the classes that hide the list only below @4xl.
+	it("folds the list away in a narrow page and back, by keyboard; from @4xl the list stays and the rail goes", async () => {
+		renderPage();
+		const list = await screen.findByRole("navigation", { name: en["views.listLabel"] });
+		const toggle = screen.getByRole("button", { name: en["views.collapseList"] });
+		expect(toggle).toHaveAttribute("aria-expanded", "true");
+		expect(toggle).toHaveAttribute("aria-controls", list.id);
+		expect(toggle.parentElement).toHaveClass("@4xl/views-page:hidden");
+		expect(toggle.parentElement?.parentElement).toHaveClass("@container/views-page");
+		expect(list).not.toHaveClass("hidden");
+		toggle.focus();
+		await userEvent.keyboard("{Enter}");
+		expect(toggle).toHaveAccessibleName(en["views.expandList"]);
+		expect(toggle).toHaveAttribute("aria-expanded", "false");
+		expect(list).toHaveClass("hidden", "@4xl/views-page:block");
+		await userEvent.keyboard(" ");
+		expect(toggle).toHaveAttribute("aria-expanded", "true");
+		expect(list).not.toHaveClass("hidden");
+	});
+
 	it("says so when no model has a view", async () => {
 		renderPage(liveClient({ listViews: async () => ({ models: [MIXED.models[1]], source: MIXED.source }) }));
 		expect(await screen.findByText(en["views.empty"])).toBeInTheDocument();

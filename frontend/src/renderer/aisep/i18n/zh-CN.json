@@ -202,6 +202,8 @@
 	"views.fixtureNotice": "使用示例数据：尚未连接模型服务。以下视图录制自真实模型。",
 	"views.fallbackNotice": "使用示例数据：模型服务还没有视图接口（model_list_views）。以下视图录制自真实模型。",
 	"views.listLabel": "按模型列出的视图",
+	"views.collapseList": "收起视图列表",
+	"views.expandList": "展开视图列表",
 	"views.loading": "正在读取视图…",
 	"views.loadError": "读取视图失败：{{message}}",
 	"views.empty": "还没有可出图的视图。",
