@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { appI18n } from "../i18n";
 import { AisepCallLogPage } from "./AisepCallLogPage";
 import { AisepToolError, type AisepModelClient, type CallLogInput, type CallLogResult } from "./data/client";
 import { fixtureClient } from "./data/fixture-client";
@@ -43,7 +44,10 @@ async function choose(combobox: string, option: string) {
 	await userEvent.click(await screen.findByRole("option", { name: option }));
 }
 
-afterEach(cleanup);
+afterEach(async () => {
+	cleanup();
+	await act(() => appI18n.changeLanguage("en"));
+});
 
 describe("AisepCallLogPage", () => {
 	it("always says the log is diagnostic and not tamper-proof", async () => {
@@ -190,6 +194,38 @@ describe("AisepCallLogPage", () => {
 		expect(screen.getByText("register-acceptance-criterion", { selector: "dd" })).toBeInTheDocument();
 		await userEvent.click(toggles[0]);
 		expect(screen.queryByRole("heading", { name: en["callLog.detail.measured"] })).toBeNull();
+	});
+
+	// jsdom does no layout: the classes are checked here, the rectangles in the real page (see the PR).
+	it("keeps the expanded detail in the page column, two columns only when that column is wide", async () => {
+		renderPage(fixtureClient);
+		await screen.findByText("PRECONDITION_FAILED");
+		await userEvent.click(screen.getAllByRole("button", { expanded: false })[0]);
+		const detail = screen.getByRole("heading", { name: en["callLog.detail.measured"] }).closest("section")?.parentElement;
+		expect(detail).toHaveClass("sticky", "left-2", "w-[calc(100cqw-1rem)]", "grid-cols-1", "@3xl/call-log:grid-cols-2");
+		expect(detail?.closest("[class~='@container/call-log']")).not.toBeNull();
+		for (const section of Array.from(detail?.children ?? [])) expect(section).toHaveClass("min-w-0");
+	});
+
+	it("writes times and durations in the app's language", async () => {
+		const [newest] = CALL_LOG_SAMPLE.items;
+		const slow = { ...newest, measured: { ...newest.measured, time: "2026-11-27T12:00:00Z", durationMs: 1234 } };
+		renderPage(clientWith(async () => live([slow])).client);
+		expect(await screen.findByText(/^Nov 27, 2026/)).toBeInTheDocument();
+		await userEvent.click(screen.getByRole("button", { expanded: false }));
+		// The duration is written twice: in the row, and in the detail the row expands to.
+		expect(screen.getAllByText("1,234 ms")).toHaveLength(2);
+		await act(() => appI18n.changeLanguage("de"));
+		expect(screen.getByText(/^27\.11\.2026/)).toBeInTheDocument();
+		expect(screen.getAllByText("1.234 ms")).toHaveLength(2);
+		await act(() => appI18n.changeLanguage("zh-CN"));
+		expect(screen.getByText(/^2026年11月27日/)).toBeInTheDocument();
+	});
+
+	it("shows a time that does not parse as it is, instead of failing the page", async () => {
+		const [newest] = CALL_LOG_SAMPLE.items;
+		renderPage(clientWith(async () => live([{ ...newest, measured: { ...newest.measured, time: "not-a-time" } }])).client);
+		expect(await screen.findByText("not-a-time")).toBeInTheDocument();
 	});
 
 	it("says when there is no log yet, and when the server found no log location", async () => {
