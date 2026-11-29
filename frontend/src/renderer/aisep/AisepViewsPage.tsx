@@ -16,11 +16,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { PageTopbar, PageTopbarTitle } from "../components/PageTopbar";
 import { aoBridge } from "../lib/bridge";
 import { aisepErrorMessage } from "./AisepApprovalProgress";
-import { draftPosition, LayoutEditBar, LayoutPositionFields, useLayoutDraft, type LayoutDraft } from "./AisepLayoutEditor";
+import { draftPosition, elementName, LayoutEditBar, LayoutPositionFields, useLayoutDraft, type LayoutDraft } from "./AisepLayoutEditor";
+import { AisepLayoutLeaveGuard } from "./AisepLayoutLeaveGuard";
 import { modelClient } from "./AisepWorkbenchPage";
 import {
 	AisepToolError,
+	ELEMENTS_QUERY,
+	QUERY_LIMIT_MAX,
 	type AisepModelClient,
+	type Iri,
 	type ModelViews,
 	type RenderedView,
 	type RenderViewInput,
@@ -36,6 +40,7 @@ import {
 	approvalCommits,
 	elementDetails,
 	elementDetailsQuery,
+	elementLabels,
 	elementViews,
 	elementViewsQuery,
 	isSparqlIri,
@@ -116,8 +121,7 @@ interface Selected {
  */
 const WORKTREE = ":worktree";
 
-/** The ref picker's trigger, focused by 「选择分支」 on a read-only ref. */
-const REF_TRIGGER_ID = "aisep-views-ref-trigger";
+const NO_LABELS: ReadonlyMap<Iri, string> = new Map();
 
 /** The ref to send: undefined reads the server's checkout. */
 function refOf(value: string): string | undefined {
@@ -151,16 +155,32 @@ export function AisepViewsPage({ client = modelClient }: { client?: AisepModelCl
 	const [selected, setSelectedNow] = useState<Selected>();
 	const [picked, setPicked] = useState<string>();
 	const layout = useLayoutDraft();
+	const [refOpen, setRefOpen] = useState(false);
+	const currentKey = selected ? `${selected.key}|${refValue}` : "";
+	// The elements' labels on this ref (the workbench page's element list): the boxes are named by them, not by IRI. One
+	// read per ref, shared by its views; without an answer (or a label) the local name stands in.
+	const labels =
+		useQuery({
+			queryKey: ["aisep", "views", "labels", refValue],
+			queryFn: async ({ signal }) =>
+				elementLabels(await source.query(ELEMENTS_QUERY, { ...(ref === undefined ? {} : { ref }), limit: QUERY_LIMIT_MAX }, { signal })),
+			enabled: selected !== undefined && selected.render.process === undefined,
+			retry: false,
+		}).data ?? NO_LABELS;
 	/**
-	 * An unsaved layout draft is lost when the view or the ref changes: ask first (design §7). Closing the window does
-	 * not ask: in the desktop app a renderer beforeunload goes to the main process's will-prevent-unload, which only
-	 * knows chat drafts and would silently keep the window open, so that confirmation waits for a main-process hook.
+	 * An unsaved layout draft is lost when the view or the ref changes: ask first (design §7). Leaving the page or the
+	 * window asks too: AisepLayoutLeaveGuard.
 	 */
 	const leaveDraft = (): boolean => {
-		if (layout.dirty && !window.confirm(t("views.layout.leaveConfirm"))) return false;
-		layout.discard();
+		const copy = layout.isBusy(currentKey) ? "views.layout.leaveSaving" : "views.layout.leaveConfirm";
+		if (layout.dirty && !window.confirm(t(copy))) return false;
+		layout.leave(currentKey);
 		return true;
 	};
+	/** Writes that failed after the user had moved on: their own bar is not on screen to say so. */
+	const lateFailures = Object.entries(layout.results).flatMap(([key, result]) =>
+		key === currentKey || result.kind === "saved" ? [] : [{ key, result }],
+	);
 	const setSelected = (next: Selected) => {
 		if (next.key !== selected?.key && leaveDraft()) setSelectedNow(next);
 	};
@@ -181,6 +201,7 @@ export function AisepViewsPage({ client = modelClient }: { client?: AisepModelCl
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col bg-background">
+			{layout.dirty || layout.writing ? <AisepLayoutLeaveGuard saving={!layout.dirty || layout.isBusy(currentKey)} t={t} /> : null}
 			<PageTopbar
 				lead={
 					<PageTopbarTitle as="h1" icon={<LayoutGrid className="size-icon-md" aria-hidden="true" />}>
@@ -188,12 +209,26 @@ export function AisepViewsPage({ client = modelClient }: { client?: AisepModelCl
 					</PageTopbarTitle>
 				}
 			/>
-			{examples ? null : <RefPicker client={client} value={refValue} onChange={changeRef} t={t} />}
+			{examples ? null : <RefPicker client={client} value={refValue} onChange={changeRef} open={refOpen} onOpenChange={setRefOpen} t={t} />}
 			{examples ? (
 				<p role="note" className="border-b border-border px-6 py-2 text-xs text-muted-foreground">
 					{t(listing.data?.fallback ? "views.fallbackNotice" : "views.fixtureNotice")}
 				</p>
 			) : null}
+			{lateFailures.map(({ key, result }) => (
+				<div key={key} role="alert" className="flex items-center gap-2 border-b border-border px-6 py-2 text-xs text-destructive">
+					<p className="min-w-0 break-words">
+						{t("views.layout.lateFailure", {
+							title: result.title,
+							branch: result.branch,
+							message: result.kind === "conflict" ? t("views.layout.conflict") : result.message,
+						})}
+					</p>
+					<Button variant="ghost" size="sm" onClick={() => layout.setResult(key, undefined)}>
+						{t("views.element.close")}
+					</Button>
+				</div>
+			))}
 			{/*
 			  In a narrow page the list can be folded away to give the diagram the width (like VS Code's side bar); the
 			  toggle stays put in a thin rail. From @4xl there is room for both: no rail, and the list is always shown.
@@ -244,6 +279,8 @@ export function AisepViewsPage({ client = modelClient }: { client?: AisepModelCl
 									picked={picked}
 									onPick={setPicked}
 									layout={layout}
+									labels={labels}
+									onChooseRef={() => setRefOpen(true)}
 									t={t}
 								/>
 							) : (
@@ -256,7 +293,8 @@ export function AisepViewsPage({ client = modelClient }: { client?: AisepModelCl
 								iri={picked}
 								refValue={refValue}
 								listed={listed}
-								layout={layout.session?.key === `${selected?.key}|${refValue}` ? layout : undefined}
+								labels={labels}
+								layout={layout.session?.key === currentKey ? layout : undefined}
 								onOpenView={openView}
 								onClose={() => setPicked(undefined)}
 								t={t}
@@ -341,6 +379,8 @@ function ViewPane({
 	picked,
 	onPick,
 	layout,
+	labels,
+	onChooseRef,
 	t,
 }: {
 	client: AisepModelClient;
@@ -349,6 +389,8 @@ function ViewPane({
 	picked?: string;
 	onPick: (iri: string) => void;
 	layout: LayoutDraft;
+	labels: ReadonlyMap<Iri, string>;
+	onChooseRef: () => void;
 	t: AisepT;
 }) {
 	const ref = refOf(refValue);
@@ -390,6 +432,8 @@ function ViewPane({
 	const editability =
 		hasLayout && view.data.format !== "bpmn-xml" ? layoutEditability(ref, branches.data, view.data) : { kind: "none" as const };
 	const editing = layout.session?.key === sessionKey;
+	const iris = view.data.format === "bpmn-xml" ? [] : (view.data.hits ?? []).map((hit) => hit.iri);
+	const name = (iri: Iri) => elementName(iri, labels, iris);
 	return (
 		<>
 			<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border px-4 py-2">
@@ -401,27 +445,28 @@ function ViewPane({
 					{t("views.counts", { elements: elementCount, relationships: relationshipCount })}
 				</span>
 				{warnings.length > 0 ? (
-					<div className="w-full min-w-0 text-xs text-warning wrap-anywhere">
-						<span className="font-medium">{t("views.warnings")}</span>
+					<details className="w-full min-w-0 text-xs text-warning wrap-anywhere">
+						<summary className="cursor-pointer font-medium">{t("views.warnings", { count: warnings.length })}</summary>
 						<ul className="list-disc pl-4">
 							{warnings.map((warning) => (
 								<li key={warning}>{warning}</li>
 							))}
 						</ul>
-					</div>
+					</details>
 				) : null}
 			</div>
 			{view.data.format !== "bpmn-xml" && selected.render.view && (!hasLayout || branches.data || branches.isError) ? (
 				<LayoutEditBar
-					key={sessionKey} // its notices and busy state belong to one view on one ref
+					key={sessionKey} // a pending restore confirmation belongs to one view on one ref
 					client={client}
 					draft={layout}
 					sessionKey={sessionKey}
 					viewIri={selected.render.view}
 					rendered={view.data}
 					editability={editability}
+					name={name}
 					reload={reload}
-					onChooseRef={() => document.getElementById(REF_TRIGGER_ID)?.focus()}
+					onChooseRef={onChooseRef}
 					t={t}
 				/>
 			) : null}
@@ -436,6 +481,7 @@ function ViewPane({
 					hits={view.data.hits ?? []}
 					picked={picked}
 					onPick={onPick}
+					name={name}
 					layout={editing ? layout : undefined}
 					origin={view.data.origin}
 					title={title}
@@ -455,6 +501,7 @@ function SvgViewer({
 	hits,
 	picked,
 	onPick,
+	name,
 	layout,
 	origin = { x: 0, y: 0 },
 	title,
@@ -464,6 +511,8 @@ function SvgViewer({
 	hits: ViewHit[];
 	picked?: string;
 	onPick: (iri: string) => void;
+	/** An element's name on screen. */
+	name: (iri: Iri) => string;
 	/** Set while the layout is being edited: element boxes drag, and arrow keys move the focused one. */
 	layout?: LayoutDraft;
 	origin?: { x: number; y: number };
@@ -489,9 +538,15 @@ function SvgViewer({
 	/** The last press dragged a box: its click is the end of the drag, not a pick. */
 	const dragged = useRef(false);
 	const session = layout?.session;
+	/** The draft is being saved: it stays on screen, and nothing moves until the server answers. */
+	const locked = session !== undefined && layout?.isBusy(session.key) === true;
+	const announceMove = (iri: string, to: { x: number; y: number }) => {
+		if (!session) return;
+		layout?.announce(session.key, t("views.layout.movedAnnounce", { label: name(iri), x: layoutCoord(to.x), y: layoutCoord(to.y) }));
+	};
 	const moved = (iri: string, to: { x: number; y: number }) => {
 		layout?.move(iri, to);
-		layout?.announce(t("views.layout.movedAnnounce", { label: localName(iri), x: layoutCoord(to.x), y: layoutCoord(to.y) }));
+		announceMove(iri, to);
 	};
 	// Esc cancels a drag in progress: the box goes back to where the drag started.
 	useEffect(() => {
@@ -642,6 +697,7 @@ function SvgViewer({
 								const first = hits.findIndex((h) => h.kind === "element" && h.iri === hit.iri) === i;
 								const at = session && hit.kind === "element" && first ? draftPosition(session, hit.iri) : undefined;
 								const base = at && session?.base[hit.iri];
+								const movable = locked ? undefined : at;
 								const isMoved = at && base && (at.x !== base.x || at.y !== base.y);
 								const box = at ? { left: at.x + origin.x, top: at.y + origin.y } : { left: hit.x, top: hit.y };
 								return (
@@ -656,7 +712,7 @@ function SvgViewer({
 										) : null}
 										<button
 											type="button"
-											aria-label={t("views.hit", { iri: hit.iri })}
+											aria-label={t("views.hit", { name: name(hit.iri) })}
 											aria-pressed={picked === hit.iri}
 											data-iri={hit.iri}
 											data-moved={isMoved ? "true" : undefined}
@@ -669,19 +725,19 @@ function SvgViewer({
 												if (event.detail === 0 || !panned.current) onPick(hit.iri);
 											}}
 											onPointerDown={
-												at
+												movable
 													? (event) => {
 															// A box drags; it never starts a pan.
 															event.stopPropagation();
 															event.currentTarget.setPointerCapture?.(event.pointerId);
-															nodeDrag.current = { iri: hit.iri, x: event.clientX, y: event.clientY, from: at, moving: false };
+															nodeDrag.current = { iri: hit.iri, x: event.clientX, y: event.clientY, from: movable, moving: false };
 															dragged.current = false;
 															panned.current = false;
 														}
 													: undefined
 											}
 											onPointerMove={
-												at
+												movable
 													? (event) => {
 															const d = nodeDrag.current;
 															if (!d || d.iri !== hit.iri) return;
@@ -700,18 +756,18 @@ function SvgViewer({
 													: undefined
 											}
 											onPointerUp={
-												at
+												movable
 													? () => {
 															const d = nodeDrag.current;
 															nodeDrag.current = undefined;
 															if (!d?.moving || d.iri !== hit.iri) return;
 															dragged.current = true;
-															if (d.to) layout?.announce(t("views.layout.movedAnnounce", { label: localName(hit.iri), x: d.to.x, y: d.to.y }));
+															if (d.to) announceMove(hit.iri, d.to);
 														}
 													: undefined
 											}
 											onKeyDown={
-												at
+												movable
 													? (event) => {
 															const step = event.shiftKey ? LAYOUT_STEP_LARGE : LAYOUT_GRID;
 															const delta = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[
@@ -719,7 +775,7 @@ function SvgViewer({
 															];
 															if (!delta) return;
 															event.preventDefault();
-															moved(hit.iri, { x: at.x + delta[0], y: at.y + delta[1] });
+															moved(hit.iri, { x: movable.x + delta[0], y: movable.y + delta[1] });
 														}
 													: undefined
 											}
@@ -730,7 +786,7 @@ function SvgViewer({
 										>
 											{isMoved ? (
 												<span className="pointer-events-none block truncate px-1 text-left text-caption text-primary">
-													{localName(hit.iri)}
+													{name(hit.iri)}
 												</span>
 											) : null}
 										</button>
@@ -750,11 +806,16 @@ function RefPicker({
 	client,
 	value,
 	onChange,
+	open,
+	onOpenChange,
 	t,
 }: {
 	client: AisepModelClient;
 	value: string;
 	onChange: (value: string) => void;
+	/** 「选择分支」 on a read-only ref opens the list (design §7). */
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
 	t: AisepT;
 }) {
 	const id = useId();
@@ -787,8 +848,8 @@ function RefPicker({
 			<span id={id} className="text-muted-foreground">
 				{t("views.ref.label")}
 			</span>
-			<Select value={value} onValueChange={onChange}>
-				<SelectTrigger id={REF_TRIGGER_ID} size="sm" aria-labelledby={id} className="min-w-48 max-w-[32rem]">
+			<Select value={value} onValueChange={onChange} open={open} onOpenChange={onOpenChange}>
+				<SelectTrigger size="sm" aria-labelledby={id} className="min-w-48 max-w-[32rem]">
 					<SelectValue />
 				</SelectTrigger>
 				<SelectContent>
@@ -813,6 +874,7 @@ function ElementPanel({
 	iri,
 	refValue,
 	listed,
+	labels,
 	layout,
 	onOpenView,
 	onClose,
@@ -822,6 +884,7 @@ function ElementPanel({
 	iri: string;
 	refValue: string;
 	listed: Set<string>;
+	labels: ReadonlyMap<Iri, string>;
 	/** Set while this view's layout is being edited: the picked box gets X/Y fields. */
 	layout?: LayoutDraft;
 	onOpenView: (iri: string) => void;
@@ -873,7 +936,7 @@ function ElementPanel({
 					</>
 				) : null}
 			</dl>
-			{layout ? <LayoutPositionFields draft={layout} iri={iri} t={t} /> : null}
+			{layout ? <LayoutPositionFields key={iri} draft={layout} iri={iri} labels={labels} t={t} /> : null}
 			<section aria-label={t("views.element.views")}>
 				<h3 className="pb-1 font-semibold text-foreground">{t("views.element.views")}</h3>
 				{views.isLoading ? <p className="text-muted-foreground">{t("views.element.loading")}</p> : null}

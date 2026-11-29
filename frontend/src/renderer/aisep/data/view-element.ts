@@ -108,3 +108,8 @@ export function approvalCommits(result: QueryResult): ApprovalCommit[] {
 		(a) => a.record,
 	);
 }
+
+/** ELEMENTS_QUERY's rows as IRI → zh label. */
+export function elementLabels(result: QueryResult): ReadonlyMap<Iri, string> {
+	return new Map(asSelect(result).rows.flatMap((row) => (row.element && row.prefLabel ? [[row.element.value, row.prefLabel.value] as const] : [])));
+}

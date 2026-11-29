@@ -389,7 +389,7 @@ describe("AisepViewsPage viewer", () => {
 		renderPage(liveClient({ renderView: async () => warned }));
 		await open(/Layered Viewpoint/);
 		expect(await screen.findByText("视图里没有元素")).toBeInTheDocument();
-		expect(screen.getByText(en["views.warnings"])).toBeInTheDocument();
+		expect(screen.getByText("Warnings: 1")).toBeInTheDocument();
 	});
 
 	it("lets a long IRI in a warning wrap instead of running off a narrow page", async () => {
@@ -497,7 +497,7 @@ describe("AisepViewsPage picking a shape (ADR-032 P1a exit ⑦)", () => {
 		expect(layer.querySelectorAll("button")).toHaveLength(2);
 		expect([...layer.querySelectorAll("button")].map((b) => b.getAttribute("data-iri"))).toEqual(HITS.map((h) => h.iri));
 		expect(layer.style.transform).toBe(screen.getByRole("img", { name: "Layered Viewpoint" }).style.transform);
-		const app = screen.getByRole("button", { name: `Select ${M}quoteApp` });
+		const app = screen.getByRole("button", { name: "Select quoteApp" });
 		expect(app.style.left).toBe("40px");
 		expect(app.style.width).toBe("120px");
 		await userEvent.click(app);
@@ -520,7 +520,7 @@ describe("AisepViewsPage picking a shape (ADR-032 P1a exit ⑦)", () => {
 	it("stacks the element panel under the diagram in a narrow pane, side by side only from @2xl", async () => {
 		renderPage(client({ list: [], render: [], query: [] }));
 		await open(/报价审批应用使用视图/);
-		await userEvent.click(await screen.findByRole("button", { name: `Select ${M}quoteApp` }));
+		await userEvent.click(await screen.findByRole("button", { name: "Select quoteApp" }));
 		const panel = screen.getByRole("complementary", { name: en["views.element.label"] });
 		const row = panel.parentElement as HTMLElement;
 		expect(row).toHaveClass("flex-col", "@2xl/views-body:flex-row");
@@ -534,7 +534,7 @@ describe("AisepViewsPage picking a shape (ADR-032 P1a exit ⑦)", () => {
 	it("does not pick when the press was a pan", async () => {
 		renderPage(client({ list: [], render: [], query: [] }));
 		await open(/报价审批应用使用视图/);
-		const app = await screen.findByRole("button", { name: `Select ${M}quoteApp` });
+		const app = await screen.findByRole("button", { name: "Select quoteApp" });
 		fireEvent.pointerDown(app, { clientX: 50, clientY: 50 });
 		fireEvent.pointerMove(app, { clientX: 90, clientY: 50 });
 		fireEvent.pointerUp(window);
@@ -551,7 +551,7 @@ describe("AisepViewsPage picking a shape (ADR-032 P1a exit ⑦)", () => {
 		const calls = { list: [] as unknown[], render: [] as unknown[], query: [] as [string, unknown][] };
 		renderPage(client(calls));
 		await open(/报价审批应用使用视图/);
-		await userEvent.click(await screen.findByRole("button", { name: `Select ${M}quoteApp` }));
+		await userEvent.click(await screen.findByRole("button", { name: "Select quoteApp" }));
 		expect(calls.list).toEqual([{}]);
 		const picker = screen.getByRole("combobox", { name: en["views.ref.label"] });
 		await userEvent.click(picker);
@@ -595,7 +595,7 @@ describe("AisepViewsPage picking a shape (ADR-032 P1a exit ⑦)", () => {
 		// Only inside the image's (percent-encoded) data: URL, nowhere as markup.
 		expect(container.innerHTML.split(svgDataUrl(hostile)).join("")).not.toContain("__pwned");
 		expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
-		await userEvent.click(screen.getByRole("button", { name: `Select ${evil}` }));
+		await userEvent.click(screen.getByRole("button", { name: `Select ${evil.slice(M.length)}` }));
 		expect(within(screen.getByRole("complementary", { name: en["views.element.label"] })).getByText(evil)).toBeInTheDocument();
 		expect(query.mock.calls.filter(([q]) => q.includes("DROP"))).toEqual([]);
 	});
