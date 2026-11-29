@@ -212,10 +212,12 @@ describe("AisepCallLogPage", () => {
 		const slow = { ...newest, measured: { ...newest.measured, time: "2026-11-27T12:00:00Z", durationMs: 1234 } };
 		renderPage(clientWith(async () => live([slow])).client);
 		expect(await screen.findByText(/^Nov 27, 2026/)).toBeInTheDocument();
-		expect(screen.getByText("1,234 ms")).toBeInTheDocument();
+		await userEvent.click(screen.getByRole("button", { expanded: false }));
+		// The duration is written twice: in the row, and in the detail the row expands to.
+		expect(screen.getAllByText("1,234 ms")).toHaveLength(2);
 		await act(() => appI18n.changeLanguage("de"));
 		expect(screen.getByText(/^27\.11\.2026/)).toBeInTheDocument();
-		expect(screen.getByText("1.234 ms")).toBeInTheDocument();
+		expect(screen.getAllByText("1.234 ms")).toHaveLength(2);
 		await act(() => appI18n.changeLanguage("zh-CN"));
 		expect(screen.getByText(/^2026年11月27日/)).toBeInTheDocument();
 	});
