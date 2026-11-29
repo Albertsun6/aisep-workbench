@@ -392,6 +392,16 @@ describe("AisepViewsPage viewer", () => {
 		expect(screen.getByText(en["views.warnings"])).toBeInTheDocument();
 	});
 
+	it("lets a long IRI in a warning wrap instead of running off a narrow page", async () => {
+		const iri = "https://example.org/aisep/procurement/quote-approval#AVeryLongLocalNameWithoutAnyBreakOpportunity";
+		const warned: RenderedView = { ...(layered as RenderedView), warnings: [`视图引用了不存在的元素 <${iri}>`] };
+		renderPage(liveClient({ renderView: async () => warned }));
+		await open(/Layered Viewpoint/);
+		const item = await screen.findByText(iri, { exact: false });
+		// Only a guard against regressions (jsdom does no layout); any element between the item and the header may carry it.
+		expect(item.closest(".wrap-anywhere")).toHaveClass("min-w-0");
+	});
+
 	it("explains a missing Node/elkjs in plain words, with the server's fix", async () => {
 		const hint = "在模型仓库根目录跑 `npm ci --prefix tools/elk --ignore-scripts`（需要 Node ≥ 20 在 PATH 上），再重试";
 		const error = new AisepToolError("RENDERER_UNAVAILABLE", "出图器不可用：elkjs is not installed", false, hint, { reason: "elkjs-missing" });

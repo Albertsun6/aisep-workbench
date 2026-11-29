@@ -343,7 +343,7 @@ function ViewPane({
 					{t("views.counts", { elements: elementCount, relationships: relationshipCount })}
 				</span>
 				{warnings.length > 0 ? (
-					<div className="w-full text-xs text-warning">
+					<div className="w-full min-w-0 text-xs text-warning wrap-anywhere">
 						<span className="font-medium">{t("views.warnings")}</span>
 						<ul className="list-disc pl-4">
 							{warnings.map((warning) => (
