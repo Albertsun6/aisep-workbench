@@ -398,7 +398,8 @@ describe("AisepViewsPage viewer", () => {
 		renderPage(liveClient({ renderView: async () => warned }));
 		await open(/Layered Viewpoint/);
 		const item = await screen.findByText(iri, { exact: false });
-		expect(item.closest("div")).toHaveClass("wrap-anywhere", "min-w-0");
+		// Only a guard against regressions (jsdom does no layout); any element between the item and the header may carry it.
+		expect(item.closest(".wrap-anywhere")).toHaveClass("min-w-0");
 	});
 
 	it("explains a missing Node/elkjs in plain words, with the server's fix", async () => {
