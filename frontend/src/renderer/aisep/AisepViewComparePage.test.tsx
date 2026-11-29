@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { Store as OxStore } from "oxigraph";
 import { afterEach, describe, expect, it } from "vitest";
-import { AisepViewComparePage, memberChanges, viewMembersQuery } from "./AisepViewComparePage";
+import { AisepViewComparePage, iriModel, memberChanges, viewMembersQuery } from "./AisepViewComparePage";
 import type { AisepModelClient, QueryResult, RenderedView, RenderViewInput, Target } from "./data/client";
 import { fixtureClient } from "./data/fixture-client";
 import layered from "./data/fixtures/view-procurement-layered.json";
@@ -18,6 +18,8 @@ const EMPTY = "1111111111111111111111111111111111111111";
 const SUBTYPE = "2222222222222222222222222222222222222222";
 const CATALOG = "3333333333333333333333333333333333333333";
 const CROSS = "4444444444444444444444444444444444444444";
+const FOREIGN = "5555555555555555555555555555555555555555";
+const LABELS = "6666666666666666666666666666666666666666";
 
 const PREFIXES = `@prefix arch: <https://meta.linked.archi/core#> .
 @prefix skos: <http://www.w3.org/2004/02/skos/core#> .
@@ -48,6 +50,17 @@ const SNAPSHOTS: Record<string, string> = {
 	// HEAD plus a member from another model, written by hand (ADR-032 §4).
 	[CROSS]: `${PREFIXES}${COMMON}:submitQuotation arch:inView :view-quote-approval-app-usage .
 <https://aisep.example/model/workbench/reqApproverPerGate> arch:inView :view-quote-approval-app-usage ; skos:prefLabel "按关口分配批准人"@zh .`,
+	// HEAD plus a member whose IRI is not under the model base but has the view's own /model/procurement/ in it.
+	[FOREIGN]: `${PREFIXES}${COMMON}:submitQuotation arch:inView :view-quote-approval-app-usage .
+<https://other.example/model/procurement/stray> arch:inView :view-quote-approval-app-usage ; skos:prefLabel "外来成员"@zh .`,
+	// Members with several Chinese labels, the plain zh one written last, first and in the middle (and sorting last by text).
+	[LABELS]: `${PREFIXES}:view-quote-approval-app-usage a arch:Diagram .
+:m1 arch:inView :view-quote-approval-app-usage ; skos:prefLabel "a1"@zh-TW , "b1"@zh-CN , "z1"@zh .
+:m2 arch:inView :view-quote-approval-app-usage ; skos:prefLabel "z2"@zh , "a2"@zh-CN , "b2"@zh-TW .
+:m3 arch:inView :view-quote-approval-app-usage ; skos:prefLabel "a3"@zh-CN , "z3"@zh , "b3"@zh-TW .
+:m4 arch:inView :view-quote-approval-app-usage ; skos:prefLabel "b4"@zh , "a4"@zh .
+:m5 arch:inView :view-quote-approval-app-usage ; skos:prefLabel "a5"@zh , "b5"@zh .
+:m6 arch:inView :view-quote-approval-app-usage ; skos:prefLabel "only"@en .`,
 };
 
 /** Runs the page's SPARQL on an oxigraph store per commit, with the server's prefixes (aisep core.NS). */
@@ -115,6 +128,34 @@ describe("viewMembersQuery", () => {
 	it("answers no rows for a commit without the view, one empty row for a view without members", () => {
 		expect(rows(snapshotQuery(viewMembersQuery(VIEW), OLD))).toEqual([]);
 		expect(rows(snapshotQuery(viewMembersQuery(VIEW), EMPTY))).toEqual([{}]);
+	});
+
+	it("answers a member's plain zh label first, whatever order they were written in", () => {
+		const labels = new Map<string, string[]>();
+		for (const row of rows(snapshotQuery(viewMembersQuery(VIEW), LABELS))) {
+			const name = row.member.value.slice(P.length);
+			labels.set(name, [...(labels.get(name) ?? []), ...(row.label ? [row.label.value] : [])]);
+		}
+		expect(Object.fromEntries(labels)).toEqual({
+			m1: ["z1", "b1", "a1"], m2: ["z2", "a2", "b2"], m3: ["z3", "a3", "b3"], m4: ["a4", "b4"], m5: ["a5", "b5"], m6: [],
+		});
+	});
+});
+
+describe("iriModel", () => {
+	it("reads the slug under the model base only", () => {
+		expect(iriModel(VIEW)).toBe("procurement");
+		expect(iriModel("https://aisep.example/model/workbench/")).toBe("workbench");
+		expect(iriModel("https://aisep.example/model/workbench#x")).toBe("workbench");
+		for (const iri of [
+			"https://other.example/model/procurement/x",
+			"https://other.example/?u=https://aisep.example/model/procurement/x",
+			"https://aisep.example/ont/model/procurement/x",
+			"https://aisepxexample/model/procurement/x",
+			"https://aisep.example/model/procurement",
+		]) {
+			expect(iriModel(iri)).toBeUndefined();
+		}
 	});
 });
 
@@ -207,6 +248,21 @@ describe("AisepViewComparePage", () => {
 		expect(other).toHaveTextContent(en["gate.compare.otherModel"].replace("{{model}}", "workbench"));
 		expect(within(added).getByText("提交报价")).not.toHaveTextContent("workbench");
 		expect(screen.getByRole("note")).toHaveTextContent(en["gate.compare.otherModelNote"].replace("{{model}}", "procurement"));
+	});
+
+	it("marks a member outside the model base too, though its path names the view's model", async () => {
+		const { client } = compareClient();
+		renderCompare(client, { head: FOREIGN });
+		const added = await screen.findByRole("region", { name: en["gate.compare.added"].replace("{{count}}", "2") });
+		expect(within(added).getByText("外来成员")).toHaveTextContent(en["gate.compare.otherModel"].replace("{{model}}", "?"));
+		expect(screen.getByRole("note")).toHaveTextContent(en["gate.compare.otherModelNote"].replace("{{model}}", "procurement"));
+	});
+
+	it("names a member with several Chinese labels by its plain zh one", async () => {
+		const { client } = compareClient();
+		renderCompare(client, { base: EMPTY, head: LABELS });
+		const added = await screen.findByRole("region", { name: en["gate.compare.added"].replace("{{count}}", "6") });
+		expect(within(added).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["z1", "z2", "z3", "a4", "a5", "m6"]);
 	});
 
 	it("has no note when every member is in the view's model", async () => {

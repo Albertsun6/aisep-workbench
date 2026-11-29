@@ -21,18 +21,20 @@ const COMMIT = /^[0-9a-f]{7,64}$/;
 /**
  * Rows: none when `view` is not a view on that commit; one with no ?member when it has no members. A view is what
  * aisep/diff.py calls kind=view: typed arch:Diagram, arch:Catalog or arch:Matrix, directly or through rdfs:subClassOf.
+ * Ordered so that a member's plain zh label comes before its zh-CN, zh-TW, ... ones: viewMembers takes the first, and
+ * without an order the store's decides (the gate lets a relationship have several).
  */
 export function viewMembersQuery(view: Iri): string {
 	if (!SAFE_IRI.test(view)) throw new AisepToolError("INVALID_IRI", `not an IRI: ${view}`, false);
 	return `SELECT ?member ?label WHERE {
   FILTER EXISTS { VALUES ?viewType { arch:Diagram arch:Catalog arch:Matrix } <${view}> a/rdfs:subClassOf* ?viewType }
   OPTIONAL { ?member arch:inView <${view}> OPTIONAL { ?member skos:prefLabel ?label FILTER(langMatches(lang(?label), "zh")) } }
-}`;
+} ORDER BY lang(?label) ?label`;
 }
 
-/** The model slug in an IRI under the model base (`…/model/<slug>/…`), if any. */
+/** The model slug in an IRI under the model base (aisep core.MODEL_BASE), if any: `/model/<slug>/` elsewhere is no model of ours. */
 export function iriModel(iri: Iri): string | undefined {
-	return iri.match(/\/model\/([^/#]+)[/#]/)?.[1];
+	return iri.match(/^https:\/\/aisep\.example\/model\/([^/#]+)[/#]/)?.[1];
 }
 
 export interface ViewMembers {
