@@ -7,6 +7,7 @@
 import type { components } from "../../../api/schema";
 import { apiClient, hasTrustedApiBaseUrl } from "../../lib/api-client";
 import { agentLabel } from "../../lib/agent-options";
+import { AisepToolError } from "./client";
 
 type AoSession = components["schemas"]["ControllersSessionView"];
 /** AO's raw session status: the 15 values of `ControllersSessionView.status`. */
