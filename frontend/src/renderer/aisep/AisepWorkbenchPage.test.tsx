@@ -428,6 +428,29 @@ describe("AisepWorkbenchPage approval states (§2, T31)", () => {
 		);
 		expect(within(gates).getByTitle(`${M}quotation`).textContent).toBe("报价单");
 	});
+
+	it("joins branch names the way the app's language writes a list", async () => {
+		await act(() => appI18n.changeLanguage("zh-CN"));
+		const zh = aisepCatalogs["zh-CN"];
+		const { client } = diffingClient({
+			query: (sparql, target) =>
+				sparql !== APPROVED_QUERY
+					? fixtureClient.query(sparql)
+					: target?.ref?.startsWith("feat/ok-")
+						? Promise.resolve(approvedOnBranch as QueryResult)
+						: Promise.reject(new Error("socket hang up")),
+		});
+		renderPage(client, fakeSessions(["feat/ok-a", "feat/ok-b", "feat/x", "feat/y", "feat/z"].map(branchRow)));
+		const gates = screen.getByRole("region", { name: zh["section.gates.title"] });
+		await vi.waitFor(() =>
+			expect(within(gates).getByTitle(`${M}quotation`)).toHaveTextContent(
+				zh["section.gates.approvedOnBranch"].replace("{{branch}}", "feat/ok-a和feat/ok-b"),
+			),
+		);
+		expect(await within(gates).findByRole("alert")).toHaveTextContent(
+			zh["section.gates.branchMarksUnknown"].replace("{{branches}}", "feat/x、feat/y和feat/z"),
+		);
+	});
 });
 
 describe("AisepWorkbenchPage open-violation badge (§8 step 4b)", () => {

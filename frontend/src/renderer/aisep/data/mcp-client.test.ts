@@ -254,7 +254,9 @@ describe("elementsFromRows", () => {
 
 	it("leaves a missing approvalState undefined (never Proposed) and throws on an unknown one", () => {
 		expect(elementsFromRows(select([row()])).elements[0].approvalState).toBeUndefined();
-		expect(() => elementsFromRows(select([row("https://example.invalid/Approved")]))).toThrow(/approvalState/);
+		expect(() => elementsFromRows(select([row("https://example.invalid/Approved")]))).toThrow(
+			expect.objectContaining({ code: "UNEXPECTED_VALUE", message: expect.stringMatching(/approvalState/) }),
+		);
 	});
 
 	it("throws UNEXPECTED_RESULT_KIND for a non-SELECT result", () => {
