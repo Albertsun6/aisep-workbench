@@ -604,7 +604,9 @@ export function elementsFromRows(result: QueryResult): { elements: ModelElement[
 	const elements = select.rows.map((row) => {
 		const stateIri = row.approvalState?.value;
 		const approvalState = stateIri === undefined ? undefined : APPROVAL_STATE_IRI[stateIri];
-		if (stateIri !== undefined && !approvalState) throw new Error(`unknown approvalState for ${row.element?.value}: ${stateIri}`);
+		if (stateIri !== undefined && !approvalState) {
+			throw new AisepToolError("UNEXPECTED_VALUE", `unknown approvalState for ${row.element?.value}: ${stateIri}`, false);
+		}
 		return {
 			iri: row.element.value,
 			type: row.type.value,

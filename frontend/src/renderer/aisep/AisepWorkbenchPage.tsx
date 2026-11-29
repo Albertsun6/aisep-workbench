@@ -25,7 +25,7 @@ import {
 } from "./data/client";
 import { FixtureClient, fixtureClient } from "./data/fixture-client";
 import { McpModelClient, shouldRetryAisep } from "./data/mcp-client";
-import { useAisepT, type AisepMessageKey } from "./i18n";
+import { useAisepList, useAisepT, type AisepMessageKey } from "./i18n";
 
 /** §8 step 3: the AISEP MCP Server when its URL is configured (e.g. http://127.0.0.1:8765/mcp), else offline fixtures. */
 export function defaultModelClient(url: string | undefined = import.meta.env.VITE_AISEP_MCP_URL): AisepModelClient {
@@ -59,6 +59,7 @@ export function AisepWorkbenchPage({
 	sessions?: AgentSessionSource;
 }) {
 	const t = useAisepT();
+	const list = useAisepList();
 	const elements = useQuery({
 		queryKey: ["aisep", "elements"],
 		queryFn: async ({ signal }) => elementsFromRows(await client.query(ELEMENTS_QUERY, {}, { signal })),
@@ -156,7 +157,7 @@ export function AisepWorkbenchPage({
 						truncated={pending.data?.truncated}
 						meta={(item) => {
 							const onBranches = approvedBranches.get(item.iri);
-							return onBranches ? t("section.gates.approvedOnBranch", { branch: onBranches.join(", ") }) : null;
+							return onBranches ? t("section.gates.approvedOnBranch", { branch: list(onBranches) }) : null;
 						}}
 						isLoading={pending.isLoading}
 						isError={pending.isError}
@@ -164,7 +165,7 @@ export function AisepWorkbenchPage({
 						<GateBranches client={client} gateLinks={!(client instanceof FixtureClient)} />
 						{unknownBranches.length ? (
 							<p role="alert" className="text-caption text-warning">
-								{t("section.gates.branchMarksUnknown", { branches: unknownBranches.join(", ") })}
+								{t("section.gates.branchMarksUnknown", { branches: list(unknownBranches) })}
 							</p>
 						) : null}
 					</ElementSection>
@@ -502,6 +503,7 @@ const CHANGED_ELEMENTS_TEXT = {
 
 function ChangedElementsCell({ client, branch }: { client: AisepModelClient; branch: string }) {
 	const t = useAisepT();
+	const list = useAisepList();
 	const diff = useQuery({
 		queryKey: ["aisep", "diff", "wt", branch],
 		queryFn: ({ signal }) => branchChanges(client, branch, { signal }),
@@ -518,7 +520,7 @@ function ChangedElementsCell({ client, branch }: { client: AisepModelClient; bra
 			relAdded: rel.added, relModified: rel.modified, relRemoved: rel.removed, base: view.baseCommit.slice(0, 7),
 		}),
 		view.viaRef ? t("section.aiActivity.changed.viaRef") : null,
-		view.incomplete ? t("section.aiActivity.changed.failedFiles", { files: view.failedFiles.join(", ") }) : null,
+		view.incomplete ? t("section.aiActivity.changed.failedFiles", { files: list(view.failedFiles) }) : null,
 	].filter(Boolean).join("\n");
 	return (
 		<span title={title} className="inline-flex items-center gap-2">

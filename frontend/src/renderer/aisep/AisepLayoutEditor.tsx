@@ -1,10 +1,10 @@
 // Layout editing on the views page (ADR-032 P3; aisep coordination design-view-layout-p3 §7). The draft is client-side
 // only (ADR-013, ADR-032 第 7 款末句): nothing reaches the server until 「保存布局」, which writes one layout file with
 // view_set_layout on a non-default branch. The SVG stays an <img>: links are redrawn by the server after the save.
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { aisepErrorMessage } from "./AisepApprovalProgress";
+import { AisepErrorText } from "./AisepApprovalProgress";
 import { AisepToolError, type AisepModelClient, type Iri, type LayoutBox, type LayoutPoint, type RenderedSvgView } from "./data/client";
 import { layoutBoxes, layoutCoord, layoutEtag, layoutOf, type LayoutEditability } from "./data/layout";
 import type { AisepT } from "./i18n";
@@ -68,7 +68,7 @@ export function useLayoutDraft(): LayoutDraft {
 }
 
 /** The reasons of a refused save (design §3.1), each with copy that says what to do; the draft is kept. */
-function rejectionMessage(error: AisepToolError, t: AisepT): string {
+function rejectionMessage(error: AisepToolError, t: AisepT): ReactNode {
 	const details = error.details ?? {};
 	const reason = typeof details.reason === "string" ? details.reason : "";
 	// The IRIs a geometry refusal names (view_set_layout's details.iris, in message order).
@@ -92,12 +92,12 @@ function rejectionMessage(error: AisepToolError, t: AisepT): string {
 			if (iris.length >= 1) return t("views.layout.rejected.tooSparse", { a: iris[0] });
 			break;
 	}
-	return t("views.layout.saveError", { message: aisepErrorMessage(error) });
+	return <AisepErrorText k="views.layout.saveError" error={error} />;
 }
 
 type Notice =
 	| { kind: "saved"; warnings: string[] }
-	| { kind: "rejected"; message: string }
+	| { kind: "rejected"; message: ReactNode }
 	| { kind: "conflict" }
 	| { kind: "confirmRestore" };
 
@@ -176,7 +176,7 @@ export function LayoutEditBar({
 			} else if (error instanceof AisepToolError) {
 				setNotice({ kind: "rejected", message: rejectionMessage(error, t) });
 			} else {
-				setNotice({ kind: "rejected", message: t("views.layout.saveError", { message: aisepErrorMessage(error) }) });
+				setNotice({ kind: "rejected", message: <AisepErrorText k="views.layout.saveError" error={error} /> });
 			}
 		} finally {
 			setBusy(false);

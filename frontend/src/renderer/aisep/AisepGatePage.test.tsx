@@ -236,6 +236,14 @@ describe("AisepGatePage", () => {
 		expect(calls.approve[0].decision).toBe("Rejected");
 	});
 
+	it("names a finding's severity in the app's language", async () => {
+		await act(() => appI18n.changeLanguage("de"));
+		renderGate(gateClient().client);
+		const check = await screen.findByRole("region", { name: aisepCatalogs.de["gate.check.title"] });
+		expect(await within(check).findByText(/^\[Warnung\] L2 /)).toBeInTheDocument();
+		expect(within(check).queryByText(/^\[(Violation|Warning|Info)\]/)).toBeNull();
+	});
+
 	it("tells the user to refresh when the branch moved on (STALE_HEAD)", async () => {
 		const e = staleHead as { code: string; message: string; hint?: string; retryable: boolean; details?: Record<string, unknown> };
 		const { client, calls } = gateClient({
@@ -1285,6 +1293,8 @@ describe("AisepGatePage on a release approval branch", () => {
 		await userEvent.click(approve);
 		const stale = en["gate.approval.releaseStale"].replace("{{commit}}", head.slice(0, 7)).replace("{{main}}", OTHER.slice(0, 7));
 		expect((await within(approval).findAllByText(stale, { exact: false })).length).toBeGreaterThan(0);
+		// The page's own words, already in the app's language: shown as they are, not as an unexpected error.
+		expect(await within(approval).findByText(en["gate.approval.failed"].replace("{{message}}", stale))).toBeInTheDocument();
 		expect(calls.approve).toHaveLength(0);
 	});
 

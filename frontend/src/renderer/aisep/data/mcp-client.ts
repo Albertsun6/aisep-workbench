@@ -44,6 +44,14 @@ export class McpProtocolError extends Error {
 		super(message);
 		this.name = "McpProtocolError";
 	}
+
+	/** What went wrong, for the page's own text (client-made: the server never sends these codes). */
+	get code(): "TIMEOUT" | "NO_RESPONSE" | "UNKNOWN_TOOL" | "RPC_ERROR" | "HTTP_ERROR" | "BAD_RESPONSE" {
+		if (this.timedOut) return "TIMEOUT";
+		if (this.rpcCode !== undefined) return /Unknown tool/i.test(this.message) ? "UNKNOWN_TOOL" : "RPC_ERROR";
+		if (this.status === 0) return "NO_RESPONSE";
+		return this.status >= 200 && this.status < 300 ? "BAD_RESPONSE" : "HTTP_ERROR";
+	}
 }
 
 /** model_gate takes ≈5 s on the procurement example (§5.4); the server's own query timeout is 10 s (§5.6). */

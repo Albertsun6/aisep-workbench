@@ -62,6 +62,15 @@ export function aisepFixedT(instance: I18n, language: string): AisepT {
 	return (key, options) => fixed(key, options);
 }
 
+/** Joins names the way the app's language writes a list ("a, b, and c", "a、b和c"). */
+export function useAisepList(): (items: readonly string[]) => string {
+	const { language } = useTranslation().i18n;
+	return useMemo(() => {
+		const format = new Intl.ListFormat(language);
+		return (items) => format.format(items);
+	}, [language]);
+}
+
 /** `t` for the AISEP namespace, with keys typed against en.json. */
 export function useAisepT(): AisepT {
 	// Default-namespace hook: subscribes to language changes so callers re-render.

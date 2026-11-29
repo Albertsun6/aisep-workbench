@@ -6,11 +6,11 @@
 import "bpmn-js/dist/assets/diagram-js.css";
 import "bpmn-js/dist/assets/bpmn-js.css";
 import NavigatedViewer from "bpmn-js/lib/NavigatedViewer";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Download, Maximize2, ZoomIn, ZoomOut } from "@/components/app-icons";
 import { Button } from "@/components/ui/button";
 import { aoBridge } from "../lib/bridge";
-import { aisepErrorMessage } from "./AisepApprovalProgress";
+import { AisepErrorText } from "./AisepApprovalProgress";
 import type { AisepT } from "./i18n";
 
 const ZOOM_STEP = 1.25;
@@ -28,8 +28,8 @@ export default function AisepBpmnViewer({ xml, title, t }: { xml: string; title:
 	const host = useRef<HTMLDivElement>(null);
 	const canvas = useRef<Canvas | undefined>(undefined);
 	const [scale, setScale] = useState(1);
-	const [error, setError] = useState("");
-	const [downloadError, setDownloadError] = useState("");
+	const [error, setError] = useState<unknown>();
+	const [downloadError, setDownloadError] = useState<ReactNode>();
 
 	useEffect(() => {
 		const container = host.current;
@@ -37,7 +37,7 @@ export default function AisepBpmnViewer({ xml, title, t }: { xml: string; title:
 		const viewer = new NavigatedViewer({ container });
 		let live = true;
 		viewer.on("canvas.viewbox.changed", (event: { viewbox: { scale: number } }) => setScale(event.viewbox.scale));
-		setError("");
+		setError(undefined);
 		viewer
 			.importXML(xml)
 			.then(() => {
@@ -46,7 +46,7 @@ export default function AisepBpmnViewer({ xml, title, t }: { xml: string; title:
 				canvas.current.zoom("fit-viewport", "auto");
 			})
 			.catch((reason: unknown) => {
-				if (live) setError(aisepErrorMessage(reason));
+				if (live) setError(reason);
 			});
 		const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => canvas.current?.resized());
 		observer?.observe(container);
@@ -65,11 +65,11 @@ export default function AisepBpmnViewer({ xml, title, t }: { xml: string; title:
 
 	/** The server's XML byte for byte, through the app's own save path (as the SVG download). */
 	const download = async () => {
-		setDownloadError("");
+		setDownloadError(undefined);
 		try {
 			await aoBridge.chatImage.save({ name: fileName(title), bytes: new TextEncoder().encode(xml) });
 		} catch (reason) {
-			setDownloadError(t("views.downloadBpmnError", { message: aisepErrorMessage(reason) }));
+			setDownloadError(<AisepErrorText k="views.downloadBpmnError" error={reason} />);
 		}
 	};
 
@@ -104,7 +104,7 @@ export default function AisepBpmnViewer({ xml, title, t }: { xml: string; title:
 			</div>
 			{error ? (
 				<p role="alert" className="px-6 pt-6 text-xs text-destructive">
-					{t("views.bpmnError", { message: error })}
+					<AisepErrorText k="views.bpmnError" error={error} />
 				</p>
 			) : null}
 			{/* White in both themes, as the SVG views: bpmn-js draws dark strokes on no background of its own. */}
