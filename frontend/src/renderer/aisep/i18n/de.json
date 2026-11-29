@@ -361,7 +361,7 @@
 	"views.layout.conflictAnnounce": "Konflikt: Jemand anderes hat das Layout geändert",
 	"views.layout.saved": "Layout gespeichert.",
 	"views.layout.savedAnnounce": "Gespeichert",
-	"views.layout.savedWarnings": "Dieses Speichern hat Hinweise (über dem Diagramm aufgeführt); ein Layout mit Hinweisen wird vor dem Merge geprüft.",
+	"views.layout.savedWarnings": "Dieses Speichern hat Hinweise (über dem Diagramm aufgeführt). Linien, die einen Kasten kreuzen ([edge-crosses-node]), führen allein nicht zu einer Prüfung des Layouts vor dem Merge; jeder andere Layouthinweis schon.",
 	"views.layout.saveError": "Layout konnte nicht gespeichert werden: {{message}}",
 	"views.layout.rejected.dirty": "Der Arbeitsbaum dieses Branches hat nicht committete Änderungen; lass den Agenten sie committen oder aufräumen und speichere dann.",
 	"views.layout.rejected.approved": "Dieser Branch ist bereits freigegeben; eine Layoutänderung würde die Freigabe beim Merge ungültig machen. Nutze einen anderen Branch.",

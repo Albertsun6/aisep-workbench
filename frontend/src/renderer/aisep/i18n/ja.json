@@ -361,7 +361,7 @@
 	"views.layout.conflictAnnounce": "競合：レイアウトが他の人に変更されました",
 	"views.layout.saved": "レイアウトを保存しました。",
 	"views.layout.savedAnnounce": "保存しました",
-	"views.layout.savedWarnings": "この保存には警告があります（図の上に表示）。警告のあるレイアウトはマージ前にレビューされます。",
+	"views.layout.savedWarnings": "この保存には警告があります（図の上に表示）。線がボックスを横切る警告（[edge-crosses-node]）だけでは、レイアウトはマージ前レビューの対象になりません。ほかのレイアウト警告があると対象になります。",
 	"views.layout.saveError": "レイアウトを保存できませんでした：{{message}}",
 	"views.layout.rejected.dirty": "このブランチの作業ツリーに未コミットの変更があります。エージェントにコミットまたは整理してもらってから保存してください。",
 	"views.layout.rejected.approved": "このブランチは承認済みです。レイアウトを変えるとマージ時に承認が無効になります。別のブランチを使ってください。",

@@ -361,7 +361,7 @@
 	"views.layout.conflictAnnounce": "Conflict: someone else changed the layout",
 	"views.layout.saved": "Layout saved.",
 	"views.layout.savedAnnounce": "Saved",
-	"views.layout.savedWarnings": "This save has warnings (listed above the diagram); a layout with warnings is reviewed before merge.",
+	"views.layout.savedWarnings": "This save has warnings (listed above the diagram). Lines crossing a box ([edge-crosses-node]) do not by themselves send the layout to review before merge; any other layout warning does.",
 	"views.layout.saveError": "Could not save the layout: {{message}}",
 	"views.layout.rejected.dirty": "This branch's worktree has uncommitted changes; have the agent commit or clean them up, then save.",
 	"views.layout.rejected.approved": "This branch is already approved; changing the layout would void the approval at merge. Use another branch.",

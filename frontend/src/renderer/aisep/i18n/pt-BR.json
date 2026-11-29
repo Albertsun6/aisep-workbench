@@ -361,7 +361,7 @@
 	"views.layout.conflictAnnounce": "Conflito: outra pessoa alterou o layout",
 	"views.layout.saved": "Layout salvo.",
 	"views.layout.savedAnnounce": "Salvo",
-	"views.layout.savedWarnings": "Este salvamento tem avisos (listados acima do diagrama); um layout com avisos é revisado antes do merge.",
+	"views.layout.savedWarnings": "Este salvamento tem avisos (listados acima do diagrama). Linhas que cruzam uma caixa ([edge-crosses-node]) não bastam, por si sós, para que o layout seja revisado antes do merge; qualquer outro aviso de layout, sim.",
 	"views.layout.saveError": "Não foi possível salvar o layout: {{message}}",
 	"views.layout.rejected.dirty": "A árvore de trabalho deste branch tem alterações não commitadas; peça ao agente para commitá-las ou limpá-las e então salve.",
 	"views.layout.rejected.approved": "Este branch já foi aprovado; mudar o layout invalidaria a aprovação no merge. Use outro branch.",

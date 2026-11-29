@@ -361,7 +361,7 @@
 	"views.layout.conflictAnnounce": "Conflicto: otra persona cambió el diseño",
 	"views.layout.saved": "Diseño guardado.",
 	"views.layout.savedAnnounce": "Guardado",
-	"views.layout.savedWarnings": "Este guardado tiene avisos (listados sobre el diagrama); un diseño con avisos se revisa antes de fusionar.",
+	"views.layout.savedWarnings": "Este guardado tiene avisos (listados sobre el diagrama). Las líneas que cruzan un cuadro ([edge-crosses-node]) no bastan por sí solas para que el diseño se revise antes de fusionar; cualquier otro aviso de diseño sí.",
 	"views.layout.saveError": "No se pudo guardar el diseño: {{message}}",
 	"views.layout.rejected.dirty": "El árbol de trabajo de esta rama tiene cambios sin confirmar; pide al agente que los confirme o limpie y luego guarda.",
 	"views.layout.rejected.approved": "Esta rama ya está aprobada; cambiar el diseño anularía la aprobación al fusionar. Usa otra rama.",

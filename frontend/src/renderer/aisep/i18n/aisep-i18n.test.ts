@@ -21,6 +21,13 @@ describe("AISEP i18n namespace", () => {
 		}
 	});
 
+	// aisep AGENTS.md, layout-only PRs, condition 4: an edge-crosses-node warning alone does not need review before merge.
+	it("names, in every locale, the rule whose warnings alone do not send a saved layout to review", () => {
+		for (const locale of APP_LOCALES) {
+			expect(aisepCatalogs[locale]["views.layout.savedWarnings"], locale).toContain("[edge-crosses-node]");
+		}
+	});
+
 	it("registers on the app instance without touching the upstream translation namespace", () => {
 		expect(appI18n.getResource("zh-CN", AISEP_NS, "section.gates.title")).toBe("待批准关口");
 		expect(appI18n.getResource("en", "translation", "section.gates.title")).toBeUndefined();

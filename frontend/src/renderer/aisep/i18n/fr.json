@@ -361,7 +361,7 @@
 	"views.layout.conflictAnnounce": "Conflit : quelqu'un d'autre a modifié la disposition",
 	"views.layout.saved": "Disposition enregistrée.",
 	"views.layout.savedAnnounce": "Enregistré",
-	"views.layout.savedWarnings": "Cet enregistrement comporte des avertissements (listés au-dessus du diagramme) ; une disposition avec avertissements est revue avant fusion.",
+	"views.layout.savedWarnings": "Cet enregistrement comporte des avertissements (listés au-dessus du diagramme). Les lignes qui traversent une boîte ([edge-crosses-node]) n'entraînent pas à elles seules une revue de la disposition avant fusion ; tout autre avertissement de disposition, si.",
 	"views.layout.saveError": "Impossible d'enregistrer la disposition : {{message}}",
 	"views.layout.rejected.dirty": "L'arbre de travail de cette branche a des modifications non validées ; demandez à l'agent de les valider ou de les nettoyer, puis enregistrez.",
 	"views.layout.rejected.approved": "Cette branche est déjà approuvée ; modifier la disposition annulerait l'approbation à la fusion. Utilisez une autre branche.",
