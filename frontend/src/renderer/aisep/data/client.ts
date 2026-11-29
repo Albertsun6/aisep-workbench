@@ -1,5 +1,7 @@
 // Workbench view of the AISEP MCP Server (aisep docs/mcp-interface.md §8; shapes per §5, errors per §7).
-// The workbench does not write the model (§2): only the workbench-profile tools appear here.
+// The workbench does not write the model's content (§2): only the workbench-profile tools appear here. Its two write
+// tools write next to the model, never into it: governance_record_approval (an approval record) and view_set_layout (a
+// view's layout file, ADR-032 P3).
 
 export type Iri = string;
 /** 40 hex characters. */
@@ -210,8 +212,8 @@ export interface BranchesResult {
 }
 
 /**
- * The tools ADR-031 (aisep PR #171) audits: the five model_* write tools, model_apply_action and
- * governance_record_approval. model_call_log's `tools` filter takes only these names.
+ * The tools ADR-031 (aisep PR #171) audits: the five model_* write tools, model_apply_action, the two view tools of
+ * ADR-032 P2 (model_add_view, model_update_view_members), governance_record_approval and ADR-032 P3's view_set_layout. model_call_log's `tools` filter takes only these names.
  */
 export const AUDITED_TOOLS = [
 	"model_add_element",
@@ -220,7 +222,10 @@ export const AUDITED_TOOLS = [
 	"model_set_attributes",
 	"model_set_labels",
 	"model_apply_action",
+	"model_add_view",
+	"model_update_view_members",
 	"governance_record_approval",
+	"view_set_layout",
 ] as const;
 
 /**
@@ -265,7 +270,8 @@ export interface CallLogEntry {
 		outcome: string;
 		/** null when the call was refused before a repository was resolved. */
 		target: { worktree: string; branch: string; head: Sha } | null;
-		files: { path: string; before: string | null; after: string }[];
+		/** before: null for a new file; after: null for a deleted one (view_set_layout with `layout: null`). */
+		files: { path: string; before: string | null; after: string | null }[];
 		/** governance_record_approval only. */
 		approval?: { commit: Sha; activity: Iri | null };
 	};
@@ -389,11 +395,43 @@ export interface ViewHit {
 	width: number;
 	height: number;
 }
-/** An SVG; `format` is absent on servers before the BPMN/UML/DDD views (aisep PR #193), `hits` before aisep PR #201. */
+/** A point in diagram coordinates (ADR-032 P3): an SVG point minus the result's `origin`. */
+export interface LayoutPoint {
+	x: number;
+	y: number;
+}
+/** One node of a layout file: non-negative integers, in diagram coordinates. */
+export interface LayoutBox extends LayoutPoint {
+	w: number;
+	h: number;
+}
+/** A view's layout file `aisep-layout/1` (ADR-032 第 6 款): exactly these three keys, nodes keyed by element IRI. */
+export interface ViewLayout {
+	format: "aisep-layout/1";
+	nodes: Record<Iri, LayoutBox>;
+	view: Iri;
+}
+/**
+ * The layout file a declared ArchiMate/C4 view read (P3 design §3.2). etag: sha256 of the file's bytes (on the ref's
+ * tip, or on disk for the server's checkout), "absent" when there is none, "unsafe" when it is not a regular file.
+ * source: "file" (drawn from it), "auto" (no file), "invalid" (ignored; the gate reports it).
+ */
+export interface ViewLayoutInfo {
+	path: string;
+	etag: string;
+	source: "file" | "auto" | "invalid";
+}
+/**
+ * An SVG; `format` is absent on servers before the BPMN/UML/DDD views (aisep PR #193), `hits` before aisep PR #201,
+ * `origin` and `layout` before ADR-032 P3 (`layout` only on a declared ArchiMate/C4 view).
+ */
 export interface RenderedSvgView extends RenderedViewBase {
 	format?: "svg";
 	svg: string;
 	hits?: ViewHit[];
+	/** Where diagram coordinates start in the SVG: layout = hit − origin. */
+	origin?: LayoutPoint;
+	layout?: ViewLayoutInfo;
 }
 /** A BPMN process as BPMN 2.0 XML with BPMNDI, for a BPMN viewer (bpmn-js). */
 export interface RenderedBpmnView extends RenderedViewBase {
@@ -401,6 +439,39 @@ export interface RenderedBpmnView extends RenderedViewBase {
 	content: string;
 }
 export type RenderedView = RenderedSvgView | RenderedBpmnView;
+
+/**
+ * view_set_layout (ADR-032 P3, design §3.1): commits one layout file on a non-default branch. `layout: null` deletes it
+ * (back to the automatic layout). ifMatch: the etag the client last read (64 lowercase hex, or "absent").
+ */
+export interface SetLayoutInput {
+	view: Iri;
+	branch: string;
+	layout: ViewLayout | null;
+	ifMatch: string;
+	repo?: string;
+}
+export interface SetLayoutResult {
+	view: Iri;
+	branch: string;
+	file: string;
+	/** After the write; "absent" after a delete. */
+	etag: string;
+	etagBefore: string;
+	/** null when unchanged. */
+	commit: Sha | null;
+	unchanged: boolean;
+	/** Keys the server dropped: not members of the view, or boundaries (their box follows their children). */
+	dropped: Iri[];
+	/** Geometry warnings that did not refuse the write (they send the PR to review before merge). */
+	warnings: (string | Finding)[];
+}
+/**
+ * view_set_layout's refusals the workbench explains (design §3.1, by details.reason): dirty-worktree, index-flags,
+ * disk-differs-from-tip, approved-after-merge-base, protected-branch, and the three geometry refusals, which name their
+ * IRIs in details.iris (layout-occludes-member: [covered, covering]; layout-hides-relationship: [source, target];
+ * layout-too-sparse: [the far node]). CONFLICT with reason if-match-failed carries details.currentEtag.
+ */
 
 /** Client-side, never sent to the server: a caller signal (TanStack Query passes one per query) and a timeout. */
 export interface CallOptions {
@@ -431,6 +502,8 @@ export interface AisepModelClient {
 	/** Read-only views (aisep §5.15, §5.16; aisep PR #174). Writing views is not in this version (§1). */
 	listViews(target?: Target & { model?: string }, options?: CallOptions): Promise<ViewsResult>;
 	renderView(input: RenderViewInput & Target, options?: CallOptions): Promise<RenderedView>;
+	/** ADR-032 P3: the workbench's second write tool. Unsaved drags never reach it (ADR-013: drafts stay client-side). */
+	setLayout(input: SetLayoutInput, options?: CallOptions): Promise<SetLayoutResult>;
 }
 
 /** A tool result with isError: true; code is one of §7.2 (or a client-side code such as UNEXPECTED_RESULT_KIND). */

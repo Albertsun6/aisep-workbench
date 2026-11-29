@@ -267,7 +267,7 @@ function CallLogDetail({ entry }: { entry: CallLogEntry }) {
 								<TableRow key={file.path}>
 									<TableCell className="font-mono">{file.path}</TableCell>
 									<TableCell className="font-mono" title={file.before ?? undefined}>{file.before ? shortHash(file.before) : t("callLog.file.new")}</TableCell>
-									<TableCell className="font-mono" title={file.after}>{shortHash(file.after)}</TableCell>
+									<TableCell className="font-mono" title={file.after ?? undefined}>{file.after ? shortHash(file.after) : t("callLog.file.deleted")}</TableCell>
 								</TableRow>
 							))}
 						</TableBody>

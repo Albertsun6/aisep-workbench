@@ -5,7 +5,9 @@
 // Clicking a shape (ADR-032 P1a exit ⑦): the <img> has no DOM to click on, so the server's hit boxes (§5.16 `hits`) are
 // laid over it as transparent buttons; the side panel shows the IRI, details and the declared views it is in. The ref
 // picker reads everything on main, another branch, or the commit an approval was given on.
-import { useQuery } from "@tanstack/react-query";
+// Layout (ADR-032 P3): on a local branch other than main, a declared ArchiMate/C4 view's boxes can be dragged (or moved
+// with the arrow keys and the X/Y fields) and saved with view_set_layout; the draft stays in the page until then.
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { Download, LayoutGrid, Maximize2, PanelLeft, ZoomIn, ZoomOut } from "@/components/app-icons";
 import { Button } from "@/components/ui/button";
@@ -14,17 +16,20 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { PageTopbar, PageTopbarTitle } from "../components/PageTopbar";
 import { aoBridge } from "../lib/bridge";
 import { aisepErrorMessage } from "./AisepApprovalProgress";
+import { draftPosition, LayoutEditBar, LayoutPositionFields, useLayoutDraft, type LayoutDraft } from "./AisepLayoutEditor";
 import { modelClient } from "./AisepWorkbenchPage";
 import {
 	AisepToolError,
 	type AisepModelClient,
 	type ModelViews,
+	type RenderedView,
 	type RenderViewInput,
 	type ViewNotation,
 	type ViewHit,
 	type ViewsResult,
 } from "./data/client";
 import { FixtureClient, fixtureClient, renderKey } from "./data/fixture-client";
+import { LAYOUT_GRID, LAYOUT_STEP_LARGE, layoutCoord, layoutEditability } from "./data/layout";
 import { McpProtocolError, shouldRetryAisep } from "./data/mcp-client";
 import {
 	APPROVAL_COMMITS_QUERY,
@@ -111,6 +116,9 @@ interface Selected {
  */
 const WORKTREE = ":worktree";
 
+/** The ref picker's trigger, focused by 「选择分支」 on a read-only ref. */
+const REF_TRIGGER_ID = "aisep-views-ref-trigger";
+
 /** The ref to send: undefined reads the server's checkout. */
 function refOf(value: string): string | undefined {
 	return value === WORKTREE ? undefined : value;
@@ -140,8 +148,25 @@ export function AisepViewsPage({ client = modelClient }: { client?: AisepModelCl
 	});
 	const examples = client instanceof FixtureClient || listing.data?.fallback === true;
 	const source = listing.data?.fallback ? fixtureClient : client;
-	const [selected, setSelected] = useState<Selected>();
+	const [selected, setSelectedNow] = useState<Selected>();
 	const [picked, setPicked] = useState<string>();
+	const layout = useLayoutDraft();
+	/**
+	 * An unsaved layout draft is lost when the view or the ref changes: ask first (design §7). Closing the window does
+	 * not ask: in the desktop app a renderer beforeunload goes to the main process's will-prevent-unload, which only
+	 * knows chat drafts and would silently keep the window open, so that confirmation waits for a main-process hook.
+	 */
+	const leaveDraft = (): boolean => {
+		if (layout.dirty && !window.confirm(t("views.layout.leaveConfirm"))) return false;
+		layout.discard();
+		return true;
+	};
+	const setSelected = (next: Selected) => {
+		if (next.key !== selected?.key && leaveDraft()) setSelectedNow(next);
+	};
+	const changeRef = (next: string) => {
+		if (next !== refValue && leaveDraft()) setRefValue(next);
+	};
 	/** A declared view named in the side panel opens like one picked from the list. */
 	const openView = (iri: string) => {
 		for (const model of listing.data?.result.models ?? []) {
@@ -163,7 +188,7 @@ export function AisepViewsPage({ client = modelClient }: { client?: AisepModelCl
 					</PageTopbarTitle>
 				}
 			/>
-			{examples ? null : <RefPicker client={client} value={refValue} onChange={setRefValue} t={t} />}
+			{examples ? null : <RefPicker client={client} value={refValue} onChange={changeRef} t={t} />}
 			{examples ? (
 				<p role="note" className="border-b border-border px-6 py-2 text-xs text-muted-foreground">
 					{t(listing.data?.fallback ? "views.fallbackNotice" : "views.fixtureNotice")}
@@ -212,7 +237,15 @@ export function AisepViewsPage({ client = modelClient }: { client?: AisepModelCl
 					<div className="flex min-h-0 min-w-0 flex-1 flex-col @2xl/views-body:flex-row">
 						<main className="flex min-h-0 min-w-0 flex-1 flex-col">
 							{selected ? (
-								<ViewPane client={source} selected={selected} refValue={refValue} picked={picked} onPick={setPicked} t={t} />
+								<ViewPane
+									client={source}
+									selected={selected}
+									refValue={refValue}
+									picked={picked}
+									onPick={setPicked}
+									layout={layout}
+									t={t}
+								/>
 							) : (
 								<p className="px-6 pt-6 text-xs text-muted-foreground">{t("views.pick")}</p>
 							)}
@@ -223,6 +256,7 @@ export function AisepViewsPage({ client = modelClient }: { client?: AisepModelCl
 								iri={picked}
 								refValue={refValue}
 								listed={listed}
+								layout={layout.session?.key === `${selected?.key}|${refValue}` ? layout : undefined}
 								onOpenView={openView}
 								onClose={() => setPicked(undefined)}
 								t={t}
@@ -306,6 +340,7 @@ function ViewPane({
 	refValue,
 	picked,
 	onPick,
+	layout,
 	t,
 }: {
 	client: AisepModelClient;
@@ -313,14 +348,31 @@ function ViewPane({
 	refValue: string;
 	picked?: string;
 	onPick: (iri: string) => void;
+	layout: LayoutDraft;
 	t: AisepT;
 }) {
 	const ref = refOf(refValue);
+	const renderQueryKey = ["aisep", "views", "render", selected.key, refValue];
 	const view = useQuery({
-		queryKey: ["aisep", "views", "render", selected.key, refValue],
+		queryKey: renderQueryKey,
 		queryFn: ({ signal }) => client.renderView(ref === undefined ? selected.render : { ...selected.render, ref }, { signal }),
 		retry: shouldRetryAisep,
 	});
+	const queryClient = useQueryClient();
+	const hasLayout = view.data !== undefined && view.data.format !== "bpmn-xml" && view.data.layout !== undefined;
+	// The same query (and cache entry) as the ref picker's: which refs are local branches, and which is main.
+	const branches = useQuery({
+		queryKey: ["aisep", "views", "refs", "branches"],
+		queryFn: ({ signal }) => client.branches({}, { signal }),
+		enabled: hasLayout,
+		retry: false,
+	});
+	const sessionKey = `${selected.key}|${refValue}`;
+	const reload = async () => {
+		await queryClient.refetchQueries({ queryKey: renderQueryKey, exact: true });
+		const fresh = queryClient.getQueryData<RenderedView>(renderQueryKey);
+		return fresh?.format === "bpmn-xml" ? undefined : fresh;
+	};
 	if (view.isLoading) return <p className="px-6 pt-6 text-xs text-muted-foreground">{t("views.rendering")}</p>;
 	if (view.isError) {
 		const unavailable = view.error instanceof AisepToolError && view.error.code === "RENDERER_UNAVAILABLE";
@@ -335,10 +387,16 @@ function ViewPane({
 	}
 	if (!view.data) return null;
 	const { title, elementCount, relationshipCount, warnings } = view.data;
+	const editability =
+		hasLayout && view.data.format !== "bpmn-xml" ? layoutEditability(ref, branches.data, view.data) : { kind: "none" as const };
+	const editing = layout.session?.key === sessionKey;
 	return (
 		<>
 			<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border px-4 py-2">
-				<h2 className="text-sm font-semibold text-foreground">{title}</h2>
+				<h2 className="text-sm font-semibold text-foreground">
+					{editing && layout.dirty ? "• " : ""}
+					{title}
+				</h2>
 				<span className="text-xs text-muted-foreground">
 					{t("views.counts", { elements: elementCount, relationships: relationshipCount })}
 				</span>
@@ -353,6 +411,20 @@ function ViewPane({
 					</div>
 				) : null}
 			</div>
+			{view.data.format !== "bpmn-xml" && selected.render.view && (!hasLayout || branches.data || branches.isError) ? (
+				<LayoutEditBar
+					key={sessionKey} // its notices and busy state belong to one view on one ref
+					client={client}
+					draft={layout}
+					sessionKey={sessionKey}
+					viewIri={selected.render.view}
+					rendered={view.data}
+					editability={editability}
+					reload={reload}
+					onChooseRef={() => document.getElementById(REF_TRIGGER_ID)?.focus()}
+					t={t}
+				/>
+			) : null}
 			{view.data.format === "bpmn-xml" ? (
 				<Suspense fallback={<p className="px-6 pt-6 text-xs text-muted-foreground">{t("views.rendering")}</p>}>
 					<AisepBpmnViewer key={selected.key} xml={view.data.content} title={title} t={t} />
@@ -364,6 +436,8 @@ function ViewPane({
 					hits={view.data.hits ?? []}
 					picked={picked}
 					onPick={onPick}
+					layout={editing ? layout : undefined}
+					origin={view.data.origin}
 					title={title}
 					t={t}
 				/>
@@ -381,6 +455,8 @@ function SvgViewer({
 	hits,
 	picked,
 	onPick,
+	layout,
+	origin = { x: 0, y: 0 },
 	title,
 	t,
 }: {
@@ -388,6 +464,9 @@ function SvgViewer({
 	hits: ViewHit[];
 	picked?: string;
 	onPick: (iri: string) => void;
+	/** Set while the layout is being edited: element boxes drag, and arrow keys move the focused one. */
+	layout?: LayoutDraft;
+	origin?: { x: number; y: number };
 	title: string;
 	t: AisepT;
 }) {
@@ -403,6 +482,30 @@ function SvgViewer({
 	/** The user zoomed or panned: a resize must not undo that. */
 	const adjusted = useRef(false);
 	const [downloadError, setDownloadError] = useState("");
+	/** A press on an element box while editing: it becomes a drag once it moved more than 3 px. */
+	const nodeDrag = useRef<
+		{ iri: string; x: number; y: number; from: { x: number; y: number }; to?: { x: number; y: number }; moving: boolean } | undefined
+	>(undefined);
+	/** The last press dragged a box: its click is the end of the drag, not a pick. */
+	const dragged = useRef(false);
+	const session = layout?.session;
+	const moved = (iri: string, to: { x: number; y: number }) => {
+		layout?.move(iri, to);
+		layout?.announce(t("views.layout.movedAnnounce", { label: localName(iri), x: layoutCoord(to.x), y: layoutCoord(to.y) }));
+	};
+	// Esc cancels a drag in progress: the box goes back to where the drag started.
+	useEffect(() => {
+		if (!layout) return;
+		const cancel = (event: KeyboardEvent) => {
+			const d = nodeDrag.current;
+			if (event.key !== "Escape" || !d) return;
+			nodeDrag.current = undefined;
+			dragged.current = d.moving;
+			if (d.moving) layout.move(d.iri, d.from);
+		};
+		window.addEventListener("keydown", cancel);
+		return () => window.removeEventListener("keydown", cancel);
+	}, [layout]);
 
 	const fit = useCallback(() => {
 		adjusted.current = false;
@@ -533,21 +636,107 @@ function SvgViewer({
 							data-testid="aisep-view-hits"
 							style={{ position: "absolute", left: 0, top: 0, width: size.width, height: size.height, transformOrigin: "0 0", transform }}
 						>
-							{hits.map((hit, i) => (
-								<button
-									key={`${i}:${hit.iri}`}
-									type="button"
-									aria-label={t("views.hit", { iri: hit.iri })}
-									aria-pressed={picked === hit.iri}
-									data-iri={hit.iri}
-									onClick={(event) => {
-										// detail 0: activated from the keyboard, which never goes through pointerdown.
-										if (event.detail === 0 || !panned.current) onPick(hit.iri);
-									}}
-									className="absolute cursor-pointer rounded-sm bg-transparent outline-none hover:ring-2 hover:ring-ring/40 focus-visible:ring-2 focus-visible:ring-ring aria-pressed:ring-2 aria-pressed:ring-primary"
-									style={{ left: hit.x, top: hit.y, width: hit.width, height: hit.height }}
-								/>
-							))}
+							{hits.map((hit, i) => {
+								// While editing, an element box sits at its draft place (diagram coordinates + origin). Only the
+								// first element hit of an IRI is its box (layoutBoxes); a repeat stays where it was drawn.
+								const first = hits.findIndex((h) => h.kind === "element" && h.iri === hit.iri) === i;
+								const at = session && hit.kind === "element" && first ? draftPosition(session, hit.iri) : undefined;
+								const base = at && session?.base[hit.iri];
+								const isMoved = at && base && (at.x !== base.x || at.y !== base.y);
+								const box = at ? { left: at.x + origin.x, top: at.y + origin.y } : { left: hit.x, top: hit.y };
+								return (
+									<span key={`${i}:${hit.iri}`} className="contents">
+										{isMoved ? (
+											// The place it came from, veiled; the server redraws the links after the save.
+											<span
+												data-testid="aisep-layout-origin"
+												className="pointer-events-none absolute rounded-sm bg-white/60"
+												style={{ left: hit.x, top: hit.y, width: hit.width, height: hit.height }}
+											/>
+										) : null}
+										<button
+											type="button"
+											aria-label={t("views.hit", { iri: hit.iri })}
+											aria-pressed={picked === hit.iri}
+											data-iri={hit.iri}
+											data-moved={isMoved ? "true" : undefined}
+											onClick={(event) => {
+												if (dragged.current && event.detail !== 0) {
+													dragged.current = false;
+													return;
+												}
+												// detail 0: activated from the keyboard, which never goes through pointerdown.
+												if (event.detail === 0 || !panned.current) onPick(hit.iri);
+											}}
+											onPointerDown={
+												at
+													? (event) => {
+															// A box drags; it never starts a pan.
+															event.stopPropagation();
+															event.currentTarget.setPointerCapture?.(event.pointerId);
+															nodeDrag.current = { iri: hit.iri, x: event.clientX, y: event.clientY, from: at, moving: false };
+															dragged.current = false;
+															panned.current = false;
+														}
+													: undefined
+											}
+											onPointerMove={
+												at
+													? (event) => {
+															const d = nodeDrag.current;
+															if (!d || d.iri !== hit.iri) return;
+															const dx = event.clientX - d.x;
+															const dy = event.clientY - d.y;
+															if (!d.moving && Math.abs(dx) + Math.abs(dy) <= 3) return;
+															d.moving = true;
+															// Snap to the grid; Alt turns it off for this move.
+															const snap = !event.altKey;
+															d.to = {
+																x: layoutCoord(d.from.x + dx / scale, snap),
+																y: layoutCoord(d.from.y + dy / scale, snap),
+															};
+															layout?.move(hit.iri, d.to);
+														}
+													: undefined
+											}
+											onPointerUp={
+												at
+													? () => {
+															const d = nodeDrag.current;
+															nodeDrag.current = undefined;
+															if (!d?.moving || d.iri !== hit.iri) return;
+															dragged.current = true;
+															if (d.to) layout?.announce(t("views.layout.movedAnnounce", { label: localName(hit.iri), x: d.to.x, y: d.to.y }));
+														}
+													: undefined
+											}
+											onKeyDown={
+												at
+													? (event) => {
+															const step = event.shiftKey ? LAYOUT_STEP_LARGE : LAYOUT_GRID;
+															const delta = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[
+																event.key
+															];
+															if (!delta) return;
+															event.preventDefault();
+															moved(hit.iri, { x: at.x + delta[0], y: at.y + delta[1] });
+														}
+													: undefined
+											}
+											className={`absolute cursor-pointer rounded-sm bg-transparent outline-none hover:ring-2 hover:ring-ring/40 focus-visible:ring-2 focus-visible:ring-ring aria-pressed:ring-2 aria-pressed:ring-primary${
+												at ? " cursor-move border border-dashed border-primary/70" : ""
+											}${isMoved ? " z-10 border-2 bg-primary/10" : ""}`}
+											style={{ ...box, width: hit.width, height: hit.height }}
+										>
+											{isMoved ? (
+												<span className="pointer-events-none block truncate px-1 text-left text-caption text-primary">
+													{localName(hit.iri)}
+												</span>
+											) : null}
+										</button>
+									</span>
+								);
+							})}
 						</div>
 					) : null}
 				</div>
@@ -599,7 +788,7 @@ function RefPicker({
 				{t("views.ref.label")}
 			</span>
 			<Select value={value} onValueChange={onChange}>
-				<SelectTrigger size="sm" aria-labelledby={id} className="min-w-48 max-w-[32rem]">
+				<SelectTrigger id={REF_TRIGGER_ID} size="sm" aria-labelledby={id} className="min-w-48 max-w-[32rem]">
 					<SelectValue />
 				</SelectTrigger>
 				<SelectContent>
@@ -624,6 +813,7 @@ function ElementPanel({
 	iri,
 	refValue,
 	listed,
+	layout,
 	onOpenView,
 	onClose,
 	t,
@@ -632,6 +822,8 @@ function ElementPanel({
 	iri: string;
 	refValue: string;
 	listed: Set<string>;
+	/** Set while this view's layout is being edited: the picked box gets X/Y fields. */
+	layout?: LayoutDraft;
 	onOpenView: (iri: string) => void;
 	onClose: () => void;
 	t: AisepT;
@@ -681,6 +873,7 @@ function ElementPanel({
 					</>
 				) : null}
 			</dl>
+			{layout ? <LayoutPositionFields draft={layout} iri={iri} t={t} /> : null}
 			<section aria-label={t("views.element.views")}>
 				<h3 className="pb-1 font-semibold text-foreground">{t("views.element.views")}</h3>
 				{views.isLoading ? <p className="text-muted-foreground">{t("views.element.loading")}</p> : null}

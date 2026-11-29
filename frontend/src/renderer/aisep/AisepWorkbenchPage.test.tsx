@@ -273,6 +273,7 @@ function liveLike(client: AisepModelClient): AisepModelClient {
 		listActions: (...a) => client.listActions(...a),
 		listViews: (...a) => client.listViews(...a),
 		renderView: (...a) => client.renderView(...a),
+		setLayout: (...a) => client.setLayout(...a),
 	};
 }
 

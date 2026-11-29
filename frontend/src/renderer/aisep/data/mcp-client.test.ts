@@ -83,6 +83,19 @@ describe("McpModelClient", () => {
 		]);
 	});
 
+	it("sends view_set_layout with layout: null kept (delete the file), only undefined fields left out", async () => {
+		const f = fakeFetch(ok({}));
+		const client = new McpModelClient(URL, f.fetch);
+		const view = "https://aisep.example/model/procurement/view-x";
+		const layout = { format: "aisep-layout/1" as const, nodes: { [`${view}a`]: { x: 0, y: 8, w: 120, h: 60 } }, view };
+		await client.setLayout({ view, branch: "feat/x", layout, ifMatch: "absent" });
+		await client.setLayout({ view, branch: "feat/x", layout: null, ifMatch: "a".repeat(64), repo: undefined });
+		expect(f.seen.map((s) => [s.headers["Mcp-Name"], s.body.params.arguments])).toEqual([
+			["view_set_layout", { view, branch: "feat/x", layout, ifMatch: "absent" }],
+			["view_set_layout", { view, branch: "feat/x", layout: null, ifMatch: "a".repeat(64) }],
+		]);
+	});
+
 	it("returns structuredContent as the typed result", async () => {
 		const client = new McpModelClient(URL, fakeFetch(ok(elementsQuery)).fetch);
 		const { elements } = elementsFromRows(await client.query("SELECT …"));

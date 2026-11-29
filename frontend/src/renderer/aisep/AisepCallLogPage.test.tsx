@@ -196,6 +196,16 @@ describe("AisepCallLogPage", () => {
 		expect(screen.queryByRole("heading", { name: en["callLog.detail.measured"] })).toBeNull();
 	});
 
+	it("says a deleted file is deleted, instead of failing on its missing hash", async () => {
+		const [first] = CALL_LOG_SAMPLE.items;
+		const files = [{ path: "models/procurement/views/v.layout.json", before: "sha256:0123456789abcdef", after: null }];
+		const { client } = clientWith(async () => live([{ ...first, measured: { ...first.measured, files } }]));
+		renderPage(client);
+		await userEvent.click((await screen.findAllByRole("button", { expanded: false }))[0]);
+		const cells = within(screen.getByText(files[0].path).closest("tr") as HTMLElement).getAllByRole("cell");
+		expect(cells.map((c) => c.textContent)).toEqual([files[0].path, "0123456789ab…", en["callLog.file.deleted"]]);
+	});
+
 	// jsdom does no layout: the classes are checked here, the rectangles in the real page (see the PR).
 	it("keeps the expanded detail in the page column, two columns only when that column is wide", async () => {
 		renderPage(fixtureClient);

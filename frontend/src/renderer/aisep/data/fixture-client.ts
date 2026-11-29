@@ -18,6 +18,7 @@ import {
 	type QueryResult,
 	type RenderViewInput,
 	type RenderedView,
+	type SetLayoutResult,
 	type ViewsResult,
 } from "./client";
 import branchesFixture from "./fixtures/branches.json";
@@ -127,6 +128,10 @@ export class FixtureClient implements AisepModelClient {
 
 	async renderView(input: RenderViewInput): Promise<RenderedView> {
 		return renderedViews[renderKey(input)] ?? noFixture(`view ${renderKey(input)}`);
+	}
+
+	async setLayout(): Promise<SetLayoutResult> {
+		throw new AisepToolError("READ_ONLY_FIXTURE", "fixture client is read-only", false);
 	}
 }
 
