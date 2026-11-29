@@ -54,6 +54,14 @@ export function AisepCallLogPage({ client = modelClient }: { client?: AisepModel
 		{ malformed: 0, unknownVersion: 0 },
 	);
 	const commitModel = () => setModel(modelDraft.trim());
+	const emptyText: AisepMessageKey | null =
+		first?.data.log.path === null
+			? "callLog.empty.noPath"
+			: first && !first.data.log.present
+				? "callLog.empty.noLog"
+				: items.length === 0
+					? "callLog.empty.filtered"
+					: null;
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col bg-background">
@@ -107,17 +115,11 @@ export function AisepCallLogPage({ client = modelClient }: { client?: AisepModel
 						/>
 					</div>
 					<p role="status" aria-live="polite" className="text-xs text-muted-foreground empty:-mt-4">
-						{log.isLoading ? t("section.loading") : null}
+						{log.isLoading ? t("section.loading") : !log.isError && emptyText ? t(emptyText) : null}
 					</p>
 					{log.isLoading ? null : log.isError ? (
 						<p role="alert" className="text-xs text-destructive"><AisepErrorText k="gate.error" error={log.error} /></p>
-					) : first?.data.log.path === null ? (
-						<p className="text-xs text-muted-foreground">{t("callLog.empty.noPath")}</p>
-					) : first && !first.data.log.present ? (
-						<p className="text-xs text-muted-foreground">{t("callLog.empty.noLog")}</p>
-					) : items.length === 0 ? (
-						<p className="text-xs text-muted-foreground">{t("callLog.empty.filtered")}</p>
-					) : (
+					) : emptyText ? null : (
 						<CallLogTable items={items} />
 					)}
 					{skipped.malformed > 0 || skipped.unknownVersion > 0 ? (

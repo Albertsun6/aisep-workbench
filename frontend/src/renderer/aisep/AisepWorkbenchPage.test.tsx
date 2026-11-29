@@ -330,6 +330,16 @@ describe("AisepWorkbenchPage changed-elements column (§8 step 4)", () => {
 		for (const c of calls) expect(c.detail).toBe("summary");
 	});
 
+	it("says it is loading until the answer is there", async () => {
+		let answer: (result: DiffResult) => void = () => {};
+		const { client } = diffingClient({ diff: () => new Promise((resolve) => (answer = resolve)) });
+		renderPage(client, fakeSessions([branchRow("feat/clean")]));
+		const changed = await cell("feat/clean");
+		expect(changed.textContent).toBe(en["section.loading"]);
+		await act(async () => answer(diffWtClean as DiffResult));
+		await vi.waitFor(() => expect(changed.textContent).toBe("1"));
+	});
+
 	it("shows 'not available' for any other error", async () => {
 		const { client } = diffingClient({ diff: () => Promise.reject(new Error("socket hang up")) });
 		renderPage(client, fakeSessions([branchRow("feat/clean")]));
@@ -590,6 +600,23 @@ describe("AisepWorkbenchPage gate entries (model_branches, §5.11)", () => {
 		expect(refs).not.toContain("refs/remotes/origin/main");
 		expect(within(region()).queryByText("feat/docs")).toBeNull();
 		expect(within(region()).queryByText("feat/merged")).toBeNull();
+	});
+
+	it("says a row's progress is loading until it is read", async () => {
+		let read: () => void = () => {};
+		const reading = new Promise<void>((resolve) => (read = resolve));
+		const { client } = branchClient();
+		const { query } = client;
+		client.query = async (...input) => {
+			if (input[0] === APPROVAL_RECORDS_QUERY) await reading;
+			return query(...input);
+		};
+		renderPage(client);
+		const links = within(await list()).getAllByRole("link");
+		for (const link of links) expect(link.lastElementChild?.textContent).toBe(en["section.loading"]);
+		await act(async () => read());
+		expect(await within(links[0]).findByText(en["gate.progress.stage.approved"])).toBeInTheDocument();
+		expect(within(links[0]).queryByText(en["section.loading"])).toBeNull();
 	});
 
 	it("lists a release approval branch while it waits for a decision or for its merge (acReleaseBranchListed)", async () => {

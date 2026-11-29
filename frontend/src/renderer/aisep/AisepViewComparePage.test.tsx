@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { Store as OxStore } from "oxigraph";
 import { afterEach, describe, expect, it } from "vitest";
 import { AisepViewComparePage, memberChanges, viewMembersQuery } from "./AisepViewComparePage";
@@ -156,6 +156,27 @@ describe("AisepViewComparePage", () => {
 		for (const img of [before, after]) expect(img.getAttribute("src")?.startsWith("data:image/svg+xml;")).toBe(true);
 		expect(container.querySelector("svg marker, svg [marker-end]")).toBeNull();
 		expect(calls.render).toEqual(expect.arrayContaining([{ view: VIEW, ref: BASE }, { view: VIEW, ref: HEAD }]));
+	});
+
+	it("says it is loading, then drawing, from regions that empty when the answer is there (WCAG 4.1.3)", async () => {
+		const { client } = compareClient();
+		let readMembers: () => void = () => {};
+		let draw: () => void = () => {};
+		const read = new Promise<void>((resolve) => (readMembers = resolve));
+		const drawn = new Promise<void>((resolve) => (draw = resolve));
+		const { query, renderView } = client;
+		client.query = async (...input) => (await read, query(...input));
+		client.renderView = async (...input) => (await drawn, renderView(...input));
+		renderCompare(client);
+		const live = screen.getAllByRole("status");
+		expect(live.map((node) => node.textContent)).toEqual([en["section.loading"], en["views.rendering"], en["views.rendering"]]);
+		await act(async () => readMembers());
+		await screen.findByRole("region", { name: en["gate.compare.added"].replace("{{count}}", "1") });
+		expect(live.map((node) => node.textContent)).toEqual(["", en["views.rendering"], en["views.rendering"]]);
+		await act(async () => draw());
+		await waitFor(() => expect(screen.getAllByRole("img")).toHaveLength(2));
+		for (const node of live) expect(node).toBeEmptyDOMElement();
+		expect(screen.getAllByRole("status")).toEqual(live);
 	});
 
 	it("goes to two columns by the width of the page column, not of the window (the side bar takes part of it)", async () => {

@@ -259,6 +259,43 @@ describe("AisepCallLogPage", () => {
 		expect(await screen.findByText("not-a-time")).toBeInTheDocument();
 	});
 
+	it("announces an empty answer from the node that said it was loading (WCAG 4.1.3)", async () => {
+		let answer: (result: CallLogResult) => void = () => {};
+		const { client } = clientWith(() => new Promise((resolve) => (answer = resolve)));
+		const noLog = { path: null, present: false, sizeBytes: 0, resolvedFrom: null };
+		for (const [result, text] of [
+			[live([]), en["callLog.empty.filtered"]],
+			[live([], { log: { ...noLog, path: "/x/calls.jsonl" } }), en["callLog.empty.noLog"]],
+			[live([], { log: noLog }), en["callLog.empty.noPath"]],
+		] as const) {
+			renderPage(client);
+			const region = screen.getAllByRole("status")[1];
+			expect(region).toHaveTextContent(en["section.loading"]);
+			await act(async () => answer(result));
+			await waitFor(() => expect(region.textContent).toBe(text));
+			expect(screen.getAllByText(text)).toEqual([region]);
+			cleanup();
+		}
+	});
+
+	it("says that a filter matches nothing in the region that was empty over the rows, and empties it again on an error", async () => {
+		const { client } = clientWith(async (input) => {
+			if (input.outcome === "rejected") return live([]);
+			if (input.outcome === "ok") throw new AisepToolError("INVALID_ARGUMENT", "boom", false);
+			return live();
+		});
+		renderPage(client);
+		await screen.findByText("PRECONDITION_FAILED");
+		const region = screen.getAllByRole("status")[1];
+		expect(region).toBeEmptyDOMElement();
+		await choose(en["callLog.filter.outcome"], en["callLog.filter.rejected"]);
+		await waitFor(() => expect(region.textContent).toBe(en["callLog.empty.filtered"]));
+		await choose(en["callLog.filter.outcome"], en["callLog.filter.ok"]);
+		await screen.findByRole("alert");
+		expect(region).toBeEmptyDOMElement();
+		expect(region.isConnected).toBe(true);
+	});
+
 	it("says when there is no log yet, and when the server found no log location", async () => {
 		renderPage(clientWith(async () => live([], { log: { path: "/x/calls.jsonl", present: false, sizeBytes: 0, resolvedFrom: "repo" } })).client);
 		expect(await screen.findByText(en["callLog.empty.noLog"])).toBeInTheDocument();
