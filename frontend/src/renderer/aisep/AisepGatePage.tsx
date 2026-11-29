@@ -714,16 +714,20 @@ function ApprovalSection({
 					{t("gate.approval.reject")}
 				</Button>
 			</div>
-			{writing ? (
-				<p role="status" className="text-xs text-muted-foreground">{t("gate.approval.writing")}</p>
-			) : recorded ? (
-				<p role="status" className="text-xs text-success">
-					{t(recorded.duplicate ? "gate.approval.duplicate" : "gate.approval.recorded", {
-						record: localName(recorded.approval.iri),
-						commit: recorded.commit.slice(0, 7),
-					})}
-				</p>
-			) : failure ? (
+			{/* Mounted before any write: a screen reader announces changes in a live region, not a region that mounts with its
+			    text. A failure is an alert of its own and leaves this one empty, so it is not read twice. While empty it
+			    takes back the section's gap. */}
+			<p role="status" aria-live="polite" className={`text-xs empty:-mt-2 ${!writing && recorded ? "text-success" : "text-muted-foreground"}`}>
+				{writing
+					? t("gate.approval.writing")
+					: recorded
+						? t(recorded.duplicate ? "gate.approval.duplicate" : "gate.approval.recorded", {
+								record: localName(recorded.approval.iri),
+								commit: recorded.commit.slice(0, 7),
+							})
+						: null}
+			</p>
+			{failure ? (
 				<p role="alert" className="text-xs text-destructive">
 					{failure instanceof AisepToolError && failure.code === "STALE_HEAD"
 						? t("gate.approval.staleHead")
