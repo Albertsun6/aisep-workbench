@@ -3,12 +3,14 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// The page is rendered without a router; the guard has its own test (AisepLayoutLeaveGuard.test.tsx).
+// The page is rendered without a router; the guard has its own test (AisepLayoutLeaveGuard.test.tsx). That the page
+// mounts it, and when, is tested here by what it registers.
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tanstack/react-router")>()),
 	useBlocker: () => undefined,
 }));
 
+import { aoBridge } from "../lib/bridge";
 import { AisepViewsPage } from "./AisepViewsPage";
 import {
 	AisepToolError,
@@ -268,6 +270,32 @@ describe("layout editing: moving boxes", () => {
 		expect(x).toHaveValue(300);
 	});
 
+	it("shows the other box's place after picking it with a field left half-typed", async () => {
+		const { client } = stub(async (input) => ok(input));
+		await startEditing(client);
+		await userEvent.click(box("quoteApp"));
+		await userEvent.clear(screen.getByRole("spinbutton", { name: en["views.layout.x"] }));
+		await userEvent.click(box("buyer"));
+		expect(screen.getByRole("spinbutton", { name: en["views.layout.x"] })).toHaveValue(220);
+	});
+
+	it("reads the labels on the picked ref, and shows that ref's", async () => {
+		const { client } = stub(async (input) => ok(input));
+		const refs: unknown[] = [];
+		client.query = async (sparql: string, options?: { ref?: string }) => {
+			if (sparql !== ELEMENTS_QUERY) return rows(sparql);
+			refs.push(options?.ref);
+			return { kind: "select", variables: [], truncated: false, rows: [row("quoteApp", options?.ref === BRANCH ? "分支上的名字" : "检出里的名字")] };
+		};
+		renderPage(client);
+		await userEvent.click(await screen.findByRole("button", { name: /报价审批应用使用视图/ }));
+		expect(await screen.findByRole("button", { name: "Select 检出里的名字" })).toBeInTheDocument();
+		await pickRef(`Branch ${BRANCH}`);
+		expect(await screen.findByRole("button", { name: "Select 分支上的名字" })).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Select 检出里的名字" })).toBeNull();
+		expect(refs).toEqual([undefined, BRANCH]);
+	});
+
 	it("tells two elements with the same label apart by their local names", async () => {
 		const { client } = stub(async (input) => ok(input));
 		client.query = async (sparql: string) =>
@@ -512,9 +540,13 @@ describe("layout editing: saving (view_set_layout, design §3.1)", () => {
 		await userEvent.click(box("quoteApp"));
 		drag(box("quoteApp"), 40, 0);
 		await userEvent.click(screen.getByRole("button", { name: en["views.layout.save"] }));
+		expect(screen.getByRole("status", { name: "" })).toHaveTextContent("Moved 报价应用 to 64, 8");
+		// Nor is a move announced that does not happen.
 		drag(box("quoteApp"), 0, 80);
+		expect(screen.getByRole("status", { name: "" })).toHaveTextContent("Moved 报价应用 to 64, 8");
 		box("quoteApp").focus();
 		await userEvent.keyboard("{ArrowDown}");
+		expect(screen.getByRole("status", { name: "" })).toHaveTextContent("Moved 报价应用 to 64, 8");
 		expect(box("quoteApp").style.left).toBe("84px");
 		expect(box("quoteApp").style.top).toBe("38px");
 		expect(screen.getByRole("spinbutton", { name: en["views.layout.x"] })).toBeDisabled();
@@ -670,6 +702,23 @@ describe("layout editing: saving (view_set_layout, design §3.1)", () => {
 		expect(await screen.findByRole("button", { name: en["views.layout.edit"] })).toBeInTheDocument();
 	});
 
+	it("says that it is drawing, not saving, while 载入对方版本 reads", async () => {
+		const conflict = new AisepToolError("CONFLICT", "if-match failed", true, undefined, { reason: "if-match-failed", currentEtag: "e".repeat(64) });
+		const { client } = stub(async () => Promise.reject(conflict));
+		await startEditing(client);
+		drag(box("quoteApp"), 40, 0);
+		await userEvent.click(screen.getByRole("button", { name: en["views.layout.save"] }));
+		const dialog = await screen.findByRole("alertdialog");
+		let redraw = () => {};
+		client.renderView = () => new Promise((resolve) => (redraw = () => resolve(rendered("e".repeat(64)))));
+		await userEvent.click(within(dialog).getByRole("button", { name: en["views.layout.loadTheirs"] }));
+		expect(screen.getByText(en["views.rendering"])).toBeInTheDocument();
+		expect(screen.queryByText(en["views.layout.saving"])).toBeNull();
+		redraw();
+		await enabled(en["views.layout.edit"]);
+		expect(screen.queryByText(en["views.rendering"])).toBeNull();
+	});
+
 	it("takes a CONFLICT whose currentEtag is our own content as saved (a retried save), with no dialog", async () => {
 		let sent: SetLayoutInput | undefined;
 		const { client } = stub(async (input) => {
@@ -723,6 +772,88 @@ describe("layout editing: saving (view_set_layout, design §3.1)", () => {
 		expect(await screen.findByRole("alert")).toHaveTextContent(message);
 		expect(box("quoteApp")).toHaveAttribute("data-moved", "true");
 		expect(screen.getByRole("button", { name: en["views.layout.save"] })).toBeInTheDocument();
+	});
+});
+
+describe("layout editing: what the page registers for leaving (AisepLayoutLeaveGuard)", () => {
+	const spyRisk = () => vi.spyOn(aoBridge.app, "setChatDraftRisk").mockImplementation(() => undefined);
+	type Risk = ReturnType<typeof spyRisk>;
+
+	/** Whether the page asks before it unloads. */
+	const asksOnUnload = () => {
+		const event = new Event("beforeunload", { cancelable: true });
+		window.dispatchEvent(event);
+		return event.defaultPrevented;
+	};
+	const expectRisk = (risk: Risk, detail: string) => {
+		expect(risk.mock.lastCall?.[0]).not.toEqual([]);
+		expect(risk.mock.lastCall?.[1]?.detail).toBe(detail);
+		expect(asksOnUnload()).toBe(true);
+	};
+	const expectCleared = (risk: Risk) => {
+		expect(risk).toHaveBeenLastCalledWith([]);
+		expect(asksOnUnload()).toBe(false);
+	};
+
+	it("registers nothing until a box has moved, then the risk, and clears it when the draft is discarded", async () => {
+		const risk = spyRisk();
+		const { client } = stub(async (input) => ok(input));
+		await startEditing(client);
+		expect(risk).not.toHaveBeenCalled();
+		expect(asksOnUnload()).toBe(false);
+		drag(box("quoteApp"), 40, 0);
+		expectRisk(risk, en["views.layout.leaveConfirm"]);
+		await userEvent.click(screen.getByRole("button", { name: en["views.layout.discard"] }));
+		expectCleared(risk);
+	});
+
+	it("says that the draft is still being saved, and clears the risk once it is", async () => {
+		const risk = spyRisk();
+		let finish = () => {};
+		const { client } = stub((input) => new Promise((resolve) => (finish = () => resolve(ok(input)))));
+		await startEditing(client);
+		box("quoteApp").focus();
+		await userEvent.keyboard("{ArrowRight}");
+		expectRisk(risk, en["views.layout.leaveConfirm"]);
+		await userEvent.click(screen.getByRole("button", { name: en["views.layout.save"] }));
+		expectRisk(risk, en["views.layout.leaveSaving"]);
+		finish();
+		expect(await screen.findByText(en["views.layout.saved"])).toBeInTheDocument();
+		expectCleared(risk);
+	});
+
+	it("registers a restore without a draft until it is answered", async () => {
+		const risk = spyRisk();
+		let finish = () => {};
+		const { client } = stub((input) => new Promise((resolve) => (finish = () => resolve(ok(input)))));
+		await startEditing(client);
+		await userEvent.click(screen.getByRole("button", { name: en["views.layout.restoreAuto"] }));
+		expect(risk).not.toHaveBeenCalled();
+		await userEvent.click(screen.getByRole("button", { name: en["views.layout.restoreYes"] }));
+		expectRisk(risk, en["views.layout.leaveSaving"]);
+		finish();
+		expect(await screen.findByText(en["views.layout.saved"])).toBeInTheDocument();
+		expectCleared(risk);
+	});
+
+	it("speaks of this view's draft, not of another view's save, when both could be lost", async () => {
+		vi.spyOn(window, "confirm").mockReturnValue(true);
+		const risk = spyRisk();
+		let finish = () => {};
+		const { client } = stub((input) => new Promise((resolve) => (finish = () => resolve(ok(input)))));
+		const other = { ...LIST.models[0].views[0], iri: `${M}view-other`, label: "另一个视图", render: { view: `${M}view-other` } };
+		client.listViews = async () => ({ ...LIST, models: [{ ...LIST.models[0], views: [...LIST.models[0].views, other] }] });
+		await startEditing(client);
+		drag(box("quoteApp"), 40, 0);
+		await userEvent.click(screen.getByRole("button", { name: en["views.layout.save"] }));
+		await userEvent.click(screen.getByRole("button", { name: /另一个视图/ }));
+		expectRisk(risk, en["views.layout.leaveSaving"]);
+		await userEvent.click(await enabled(en["views.layout.edit"]));
+		drag(box("quoteApp"), 40, 0);
+		expectRisk(risk, en["views.layout.leaveConfirm"]);
+		finish();
+		await userEvent.click(screen.getByRole("button", { name: en["views.layout.discard"] }));
+		await vi.waitFor(() => expectCleared(risk));
 	});
 });
 

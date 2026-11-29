@@ -939,7 +939,7 @@ function ElementPanel({
 					</>
 				) : null}
 			</dl>
-			{layout ? <LayoutPositionFields key={iri} draft={layout} iri={iri} labels={labels} t={t} /> : null}
+			{layout ? <LayoutPositionFields draft={layout} iri={iri} labels={labels} t={t} /> : null}
 			<section aria-label={t("views.element.views")}>
 				<h3 className="pb-1 font-semibold text-foreground">{t("views.element.views")}</h3>
 				{views.isLoading ? <p className="text-muted-foreground">{t("views.element.loading")}</p> : null}

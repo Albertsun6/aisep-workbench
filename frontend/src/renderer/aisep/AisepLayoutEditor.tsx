@@ -38,6 +38,8 @@ export interface LayoutDraft {
 	 * another view, or come back, before the server answers.
 	 */
 	isBusy: (key: string) => boolean;
+	/** What it is busy with. */
+	busyWith: (key: string) => LayoutBusy | undefined;
 	/** Some write has no answer yet. */
 	writing: boolean;
 	setBusy: (key: string, busy: LayoutBusy | undefined) => void;
@@ -127,6 +129,7 @@ export function useLayoutDraft(): LayoutDraft {
 		session,
 		dirty,
 		isBusy: (key) => state.busy[key] !== undefined,
+		busyWith: (key) => state.busy[key],
 		writing: Object.values(state.busy).includes("write"),
 		results: state.results,
 		announcement: (key) => (state.announcement.key === key ? state.announcement.text : ""),
@@ -320,7 +323,11 @@ export function LayoutEditBar({
 					</Button>
 				) : null}
 				<span className="text-muted-foreground">{t("views.layout.branch", { branch })}</span>
-				{busy ? <span className="text-muted-foreground">{t("views.layout.saving")}</span> : null}
+				{busy ? (
+					<span className="text-muted-foreground">
+						{t(draft.busyWith(sessionKey) === "redraw" ? "views.rendering" : "views.layout.saving")}
+					</span>
+				) : null}
 			</div>
 			{unsafe ? (
 				<p role="note" className="text-warning">
