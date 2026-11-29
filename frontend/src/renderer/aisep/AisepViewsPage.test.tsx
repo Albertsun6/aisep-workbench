@@ -485,6 +485,22 @@ describe("AisepViewsPage picking a shape (ADR-032 P1a exit ⑦)", () => {
 		expect(calls.query.filter(([q]) => q.includes(`<${M}quoteApp>`)).map(([, target]) => target)).toEqual([{}, {}]);
 	});
 
+	// jsdom does no layout, so container queries cannot be measured here; this pins the classes the narrow-pane
+	// layout depends on (screenshots in the PR show the effect), so removing them fails a test.
+	it("stacks the element panel under the diagram in a narrow pane, side by side only from @2xl", async () => {
+		renderPage(client({ list: [], render: [], query: [] }));
+		await open(/报价审批应用使用视图/);
+		await userEvent.click(await screen.findByRole("button", { name: `Select ${M}quoteApp` }));
+		const panel = screen.getByRole("complementary", { name: en["views.element.label"] });
+		const row = panel.parentElement as HTMLElement;
+		expect(row).toHaveClass("flex-col", "@2xl/views-body:flex-row");
+		expect(row.parentElement).toHaveClass("@container/views-body");
+		expect(row).toContainElement(screen.getByRole("main"));
+		expect(panel).toHaveClass("w-full", "border-t", "@2xl/views-body:w-80", "@2xl/views-body:border-l");
+		expect(panel).not.toHaveClass("w-80");
+		expect(screen.getByRole("toolbar", { name: en["views.toolbar"] })).toHaveClass("flex-wrap");
+	});
+
 	it("does not pick when the press was a pan", async () => {
 		renderPage(client({ list: [], render: [], query: [] }));
 		await open(/报价审批应用使用视图/);
