@@ -10,7 +10,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { PageTopbar, PageTopbarTitle } from "../components/PageTopbar";
 import { APPROVAL_STAGE_TEXT, AisepApprovalProgress, AisepErrorText, approvalProgressKey } from "./AisepApprovalProgress";
 import { DEFAULT_MAIN_REF, approvalCoverage, approvalProgress, coveringRecords, isCovered } from "./data/approval-progress";
-import { iriModel } from "./AisepViewComparePage";
 import { modelClient, releaseCommitPrefix } from "./AisepWorkbenchPage";
 import {
 	APPROVED_QUERY,
@@ -70,17 +69,13 @@ SELECT DISTINCT ?element WHERE {
 export interface Approver {
 	iri: Iri;
 	prefLabel: string;
-	/** The arch:Model IRI the Stakeholder belongs to. */
+	/** The arch:Model IRI the Stakeholder belongs to, and its slug. */
 	model: Iri;
+	slug: string;
 }
 
 export function approversFromRows(result: QueryResult): Approver[] {
-	return asSelect(result).rows.map((row) => ({ iri: row.approver.value, prefLabel: row.prefLabel.value, model: row.model.value }));
-}
-
-/** The model IRI for a model slug (aisep spec §3: `https://aisep.example/model/<slug>/`). */
-function modelIri(slug: string): Iri {
-	return `https://aisep.example/model/${slug}/`;
+	return asSelect(result).rows.map((row) => ({ iri: row.approver.value, prefLabel: row.prefLabel.value, model: row.model.value, slug: slugOfModel(row.model.value) }));
 }
 
 /**
@@ -92,9 +87,14 @@ export const GATE_TIMEOUT_MS = 600_000;
 /** A branch head is never on main, so GateRelease (mainline commits only, §5.9 step 1) is not offered here. */
 export const BRANCH_GATES = ["GateRequirements", "GateArchitecture", "GateDesign", "GateMerge"] as const satisfies readonly GateId[];
 
-/** The slug of a model IRI (aisep spec §3), or undefined. */
-function slugOfModel(iri: Iri): string | undefined {
-	return iri.match(/^https:\/\/aisep\.example\/model\/([^/]+)\/$/)?.[1];
+/**
+ * The slug of a model IRI, `<root><slug>/` (aisep spec §3). The root is the model's own (ADR-036), so only the last
+ * segment tells. Not a model IRI: throws, as dropping the model would also drop its "approve the whole model again".
+ */
+function slugOfModel(iri: Iri): string {
+	const slug = iri.match(/^https:\/\/[^/?#]+\/(?:[^/?#]+\/)*([A-Za-z0-9][A-Za-z0-9_-]*)\/$/)?.[1];
+	if (slug === undefined) throw new AisepToolError("INVALID_IRI", `not a model IRI: ${iri}`, false);
+	return slug;
 }
 
 /**
@@ -324,6 +324,11 @@ export function viewCompareHref(view: Iri, base: string, head: string, branch: s
 	return `#/aisep/views/compare?${search.toString()}`;
 }
 
+/** The model in an IRI under the default root; a model at a root of its own (ADR-036) is named by the file instead. */
+function defaultRootModel(iri: Iri): string | undefined {
+	return iri.match(/^https:\/\/aisep\.example\/model\/([^/#]+)[/#]/)?.[1];
+}
+
 function ViewChanges({ views, branch, base, head }: { views: DiffItem[]; branch: string; base: string; head: string }) {
 	const t = useAisepT();
 	const headingId = useId();
@@ -347,7 +352,7 @@ function ViewChanges({ views, branch, base, head }: { views: DiffItem[]; branch:
 						<TableRow key={item.iri}>
 							<TableCell className={CHANGE_CLASS[item.change]}>{t(CHANGE_TEXT[item.change])}</TableCell>
 							<TableCell title={item.iri}>{item.label ?? localName(item.iri)}</TableCell>
-							<TableCell>{iriModel(item.iri) ?? modelSlug(item.files.head[0] ?? item.files.base[0]) ?? ""}</TableCell>
+							<TableCell>{defaultRootModel(item.iri) ?? modelSlug(item.files.head[0] ?? item.files.base[0]) ?? ""}</TableCell>
 							<TableCell>
 								<a href={viewCompareHref(item.iri, base, head, branch)} className={`${buttonVariants({ variant: "link" })} h-auto p-0 text-xs`}>
 									{t("gate.views.compare")}
@@ -487,9 +492,9 @@ function ApprovalSection({
 		queryKey: ["aisep", "gate", "approved-models", diff.base.mainRef ?? DEFAULT_MAIN_REF],
 		enabled: !release,
 		queryFn: async ({ signal }) =>
-			new Set(
-				iriColumn(await client.query(APPROVED_MODELS_QUERY, { ref: diff.base.mainRef ?? DEFAULT_MAIN_REF }, { signal }), "model").flatMap(
-					(iri) => slugOfModel(iri) ?? [],
+			new Map(
+				iriColumn(await client.query(APPROVED_MODELS_QUERY, { ref: diff.base.mainRef ?? DEFAULT_MAIN_REF }, { signal }), "model").map(
+					(iri) => [slugOfModel(iri), iri],
 				),
 			),
 		retry: shouldRetryAisep,
@@ -498,7 +503,7 @@ function ApprovalSection({
 	// A release approves one version of a model (aisep models/workbench :reqApproveRelease): any model with a human approver.
 	const releasePrefix = releaseCommitPrefix(branch);
 	const models = release
-		? [...new Set((approvers.data ?? []).flatMap((a) => slugOfModel(a.model) ?? []))].sort()
+		? [...new Set((approvers.data ?? []).map((a) => a.slug))].sort()
 		: [...new Set([...candidates.keys(), ...reapprove])].sort();
 	// Only origin/main's tip may be released: a branch cut from an older R can be neither approved nor rejected, and
 	// neither can one while the tip is unknown.
@@ -545,14 +550,14 @@ function ApprovalSection({
 	const items = model ? (candidates.get(model) ?? []) : [];
 	// Only this model's Stakeholders: a choice left over from another model does not count. The only one is chosen for the
 	// user (aisep models/workbench :reqSingleApproverPreselect); with two or more, none is.
-	const modelApprovers = model ? (approvers.data ?? []).filter((a) => a.model === modelIri(model)) : [];
+	const modelApprovers = model ? (approvers.data ?? []).filter((a) => a.slug === model) : [];
 	const approver =
 		modelApprovers.length === 1
 			? modelApprovers[0].iri
 			: modelApprovers.some((a) => a.iri === chosenApprover)
 				? chosenApprover
 				: undefined;
-	const wholeModel = !release && model !== undefined && reapprove.has(model) ? modelIri(model) : undefined;
+	const wholeModel = !release && model !== undefined && reapprove.has(model) ? approvedOnMain.data?.get(model) : undefined;
 	const atGate = itemsAtGate(items, gate, scope.data?.homes ?? new Map(), scope.data?.approved ?? new Set());
 	const preselected = new Set([...(wholeModel ? [wholeModel] : []), ...atGate.preselected.map((item) => item.iri)]);
 	// The merge check refuses these, and no gate offers them: say so instead of leaving the PR stuck without a word.
@@ -565,7 +570,7 @@ function ApprovalSection({
 			return next;
 		});
 	// Never preselected, not even a single one (as the model, #93); a version already released on main cannot be chosen.
-	const modelVersions = model ? (versions.data ?? []).filter((v) => v.model === modelIri(model)) : [];
+	const modelVersions = model ? (versions.data ?? []).filter((v) => v.model === modelApprovers[0]?.model) : [];
 	const version = modelVersions.find((v) => v.iri === chosenVersion && v.state !== "Approved");
 	const approves = release
 		? version
@@ -751,7 +756,7 @@ function ApprovalSection({
 									<input
 										type="radio"
 										name="aisep-release-version"
-										disabled={v.state === "Approved"}
+										disabled={v.state === "Approved" || writing || recorded !== undefined}
 										checked={version?.iri === v.iri}
 										onChange={() => setVersion(v.iri)}
 									/>

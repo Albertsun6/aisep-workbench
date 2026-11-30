@@ -695,6 +695,34 @@ describe("AisepGatePage on a branch that only changes a view's members", () => {
 		await waitFor(() => expect(calls.approve).toHaveLength(1));
 		expect(calls.approve[0].approves).toEqual([M]);
 	});
+
+	it("approves again, by its own IRI, a whole model whose root is its own (ADR-036)", async () => {
+		const R = "https://example.org/arch/procurement/";
+		const { client, calls } = approvedOnMainClient([R], viewsDiff);
+		const query = client.query.bind(client);
+		client.query = async (sparql, target, options) => {
+			const answer = await query(sparql, target, options);
+			return sparql === APPROVERS_QUERY ? (JSON.parse(JSON.stringify(answer).replaceAll(M, R)) as QueryResult) : answer;
+		};
+		renderGate(client);
+		const approval = await screen.findByRole("region", { name: en["gate.approval.title"] });
+		await within(approval).findByRole("checkbox", { name: en["gate.approval.wholeModel"].replace("{{model}}", "procurement") });
+		await chooseApprover(approval, "评审人");
+		const approve = screen.getByRole("button", { name: en["gate.approval.approve"] });
+		await waitFor(() => expect(approve).toBeEnabled());
+		await userEvent.click(approve);
+		await waitFor(() => expect(calls.approve).toHaveLength(1));
+		expect(calls.approve[0].approves).toEqual([R]);
+	});
+
+	it("approves nothing when a model approved on main is not a model IRI: it may need approving again", async () => {
+		const { client } = approvedOnMainClient(["https://example.org/a#m"], viewsDiff);
+		renderGate(client);
+		const approval = await screen.findByRole("region", { name: en["gate.approval.title"] });
+		await waitFor(() => expect(within(approval).queryAllByRole("alert").length).toBeGreaterThan(0));
+		const approve = screen.queryByRole("button", { name: en["gate.approval.approve"] });
+		if (approve) expect(approve).toBeDisabled();
+	});
 });
 
 vi.setConfig({ testTimeout: 15_000 });

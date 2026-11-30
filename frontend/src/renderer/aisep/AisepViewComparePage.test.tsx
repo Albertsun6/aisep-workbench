@@ -25,6 +25,8 @@ const PREFIXES = `@prefix arch: <https://meta.linked.archi/core#> .
 @prefix skos: <http://www.w3.org/2004/02/skos/core#> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix : <${P}> .
+<${P}> a arch:Model .
+<https://aisep.example/model/workbench/> a arch:Model .
 `;
 // The probe branch of ADR-032 P1b exit ①: only arch:inView changes (reqTwoLevelApproval out, submitQuotation in).
 const COMMON = `:view-quote-approval-app-usage a arch:Diagram ; arch:inModel <${P}> ; skos:prefLabel "报价审批的应用使用"@zh .
@@ -143,19 +145,24 @@ describe("viewMembersQuery", () => {
 });
 
 describe("iriModel", () => {
-	it("reads the slug under the model base only", () => {
-		expect(iriModel(VIEW)).toBe("procurement");
-		expect(iriModel("https://aisep.example/model/workbench/")).toBe("workbench");
-		expect(iriModel("https://aisep.example/model/workbench#x")).toBe("workbench");
+	it("reads the slug of the model among the commit's own models, whatever its root (ADR-036)", () => {
+		const models = [P, "https://aisep.example/model/workbench/", "https://example.org/arch/ent/", "https://example.org/arch/ent/sub/"];
+		expect(iriModel(VIEW, models)).toBe("procurement");
+		expect(iriModel("https://aisep.example/model/workbench/", models)).toBe("workbench");
+		expect(iriModel("https://example.org/arch/ent/g", models)).toBe("ent");
+		expect(iriModel("https://example.org/arch/ent/sub/g", models)).toBe("sub");
 		for (const iri of [
 			"https://other.example/model/procurement/x",
 			"https://other.example/?u=https://aisep.example/model/procurement/x",
 			"https://aisep.example/ont/model/procurement/x",
 			"https://aisepxexample/model/procurement/x",
 			"https://aisep.example/model/procurement",
+			"https://aisep.example/model/procurementx/y",
+			"https://example.org/arch/other/g",
 		]) {
-			expect(iriModel(iri)).toBeUndefined();
+			expect(iriModel(iri, models)).toBeUndefined();
 		}
+		expect(iriModel(VIEW, [])).toBeUndefined();
 	});
 });
 
@@ -183,6 +190,9 @@ describe("AisepViewComparePage", () => {
 		const removed = screen.getByRole("region", { name: en["gate.compare.removed"].replace("{{count}}", "1") });
 		expect(within(removed).getByText("单笔超过10万需二级审批")).toHaveAttribute("title", `${P}reqTwoLevelApproval`);
 		expect(calls.query.map(([, target]) => target)).toEqual([
+			{ ref: BASE, limit: 10_000 },
+			{ ref: HEAD, limit: 10_000 },
+			// the models of both commits (a model's root is its own)
 			{ ref: BASE, limit: 10_000 },
 			{ ref: HEAD, limit: 10_000 },
 		]);

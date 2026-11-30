@@ -236,6 +236,8 @@ describe("a content gate preselects its own elements", () => {
 		for (const gate of ["GateRequirements", "GateArchitecture", "GateDesign", "GateMerge"] as const) {
 			expect(itemsAtGate([changed], gate, homes, new Set([changed.iri])).preselected).toEqual([changed]);
 			expect(itemsAtGate([changed], gate, homes, new Set()).facts).toEqual([changed]);
+			// an approved element whose home is unknown, too
+			expect(itemsAtGate([changed], gate, new Map(), new Set([changed.iri])).preselected).toEqual([changed]);
 		}
 	});
 
@@ -368,6 +370,37 @@ describe("the release gate approves one version", () => {
 		expect(within(region).queryByRole("radio")).toBeNull();
 		await pickModel(region);
 		expect(within(region).queryAllByRole("radio", { checked: true })).toHaveLength(0);
+	});
+
+	it("releases a version of a model whose root is its own (ADR-036): the slug in the dropdown, the model's IRI to match", async () => {
+		const R = "https://example.org/arch/procurement/";
+		const { region, sent } = await openForm("release11", (_, answer) =>
+			JSON.parse(JSON.stringify(answer).replaceAll(P, R)) as QueryResult,
+		);
+		await pickModel(region);
+		await pickApprover(region);
+		await userEvent.click(within(region).getByRole("radio", { name: V11 }));
+		await press(region, sent, "approve");
+		expect(sent[0].approves).toEqual([`${R}verSample11`]);
+	});
+
+	it("decides nothing when an approver's model is not a model IRI, instead of dropping the model", async () => {
+		const { region } = await open("release11", (name, answer) =>
+			name === "APPROVERS_QUERY"
+				? withRows(answer, [...asSelect(answer).rows, { approver: iri("https://example.org/a#x"), prefLabel: { type: "literal", value: "样例（假）", lang: "zh" }, model: iri("https://example.org/a#m") }])
+				: answer,
+		);
+		expect(await within(region).findByRole("alert")).toBeInTheDocument();
+		expect(within(region).queryByRole("button")).toBeNull();
+	});
+
+	it("lets no other version be picked once one is recorded", async () => {
+		const { region, sent } = await openForm("release11");
+		await pickModel(region);
+		await pickApprover(region);
+		await userEvent.click(within(region).getByRole("radio", { name: V11 }));
+		await press(region, sent, "approve");
+		for (const radio of within(region).getAllByRole("radio")) expect(radio).toBeDisabled();
 	});
 
 	it.each(["RELEASE_VERSIONS_QUERY", "RELEASE_DECISIONS_QUERY"] as const)("decides nothing while %s cannot be read whole", async (broken) => {

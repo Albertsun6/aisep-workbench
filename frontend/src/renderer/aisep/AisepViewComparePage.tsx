@@ -32,9 +32,17 @@ export function viewMembersQuery(view: Iri): string {
 } ORDER BY lang(?label) ?label`;
 }
 
-/** The model slug in an IRI under the model base (aisep core.MODEL_BASE), if any: `/model/<slug>/` elsewhere is no model of ours. */
-export function iriModel(iri: Iri): string | undefined {
-	return iri.match(/^https:\/\/aisep\.example\/model\/([^/#]+)[/#]/)?.[1];
+/** Every model of a commit. A model's root is its own (ADR-036): nothing in a member's IRI alone tells which model it is of. */
+export const MODELS_QUERY = `SELECT ?model WHERE { ?model a arch:Model }`;
+
+/** The slug of the model among `models` (`<root><slug>/` each) that `iri` is, or is a member of. */
+export function iriModel(iri: Iri, models: readonly Iri[]): string | undefined {
+	const model = models.filter((m) => iri.startsWith(m)).sort((a, b) => b.length - a.length)[0];
+	return model?.split("/").at(-2);
+}
+
+async function modelIris(client: AisepModelClient, ref: string, signal: AbortSignal): Promise<Iri[]> {
+	return asSelect(await client.query(MODELS_QUERY, { ref, limit: QUERY_LIMIT_MAX }, { signal })).rows.map((row) => row.model.value);
 }
 
 export interface ViewMembers {
@@ -115,8 +123,15 @@ function Compare({ client, view, base, head, t }: { client: AisepModelClient; vi
 	});
 	const before = useQuery(members(base));
 	const after = useQuery(members(head));
-	const error = before.error ?? after.error;
-	const changes = before.data && after.data ? memberChanges(before.data, after.data) : undefined;
+	const models = useQuery({
+		queryKey: ["aisep", "views", "models", base, head],
+		queryFn: async ({ signal }) => (await Promise.all([base, head].map((ref) => modelIris(client, ref, signal)))).flat(),
+		retry: shouldRetryAisep,
+		staleTime: Number.POSITIVE_INFINITY,
+	});
+	const error = before.error ?? after.error ?? models.error;
+	const changes = before.data && after.data && models.data ? memberChanges(before.data, after.data) : undefined;
+	const modelOf = (iri: Iri) => iriModel(iri, models.data ?? []);
 	return (
 		<>
 			<p className="break-all font-mono text-caption text-muted-foreground" title={view}>
@@ -133,12 +148,12 @@ function Compare({ client, view, base, head, t }: { client: AisepModelClient; vi
 			) : changes ? (
 				<>
 					{/* ADR-032 §4: a hand-written arch:inView from another model is legal, but the drawing leaves it out. */}
-					{[...changes.added, ...changes.removed].some(([iri]) => iriModel(iri) !== iriModel(view)) ? (
-						<p role="note" className="text-caption text-warning">{t("gate.compare.otherModelNote", { model: iriModel(view) ?? "" })}</p>
+					{[...changes.added, ...changes.removed].some(([iri]) => modelOf(iri) !== modelOf(view)) ? (
+						<p role="note" className="text-caption text-warning">{t("gate.compare.otherModelNote", { model: modelOf(view) ?? "" })}</p>
 					) : null}
 					<div className="grid grid-cols-1 gap-4 text-xs @3xl/compare:grid-cols-2">
-						<MemberList title={t("gate.compare.added", { count: changes.added.length })} members={changes.added} model={iriModel(view)} className="text-success" t={t} />
-						<MemberList title={t("gate.compare.removed", { count: changes.removed.length })} members={changes.removed} model={iriModel(view)} className="text-destructive" t={t} />
+						<MemberList title={t("gate.compare.added", { count: changes.added.length })} members={changes.added} modelOf={modelOf} model={modelOf(view)} className="text-success" t={t} />
+						<MemberList title={t("gate.compare.removed", { count: changes.removed.length })} members={changes.removed} modelOf={modelOf} model={modelOf(view)} className="text-destructive" t={t} />
 					</div>
 				</>
 			) : null}
@@ -154,6 +169,7 @@ function MemberList({
 	title,
 	members,
 	model,
+	modelOf,
 	className,
 	t,
 }: {
@@ -161,6 +177,7 @@ function MemberList({
 	members: [Iri, string][];
 	/** The view's model: members from any other model are marked. */
 	model: string | undefined;
+	modelOf: (iri: Iri) => string | undefined;
 	className: string;
 	t: AisepT;
 }) {
@@ -172,7 +189,7 @@ function MemberList({
 			) : (
 				<ul className="flex flex-col gap-0.5">
 					{members.map(([iri, label]) => {
-						const other = iriModel(iri);
+						const other = modelOf(iri);
 						return (
 							<li key={iri} title={iri} className={className}>
 								{label}
