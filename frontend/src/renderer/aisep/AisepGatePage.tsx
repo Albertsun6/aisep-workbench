@@ -13,6 +13,7 @@ import { DEFAULT_MAIN_REF, approvalCoverage, approvalProgress, coveringRecords, 
 import { iriModel } from "./AisepViewComparePage";
 import { modelClient, releaseCommitPrefix } from "./AisepWorkbenchPage";
 import {
+	APPROVED_QUERY,
 	AisepToolError,
 	QUERY_LIMIT_MAX,
 	asSelect,
@@ -29,6 +30,15 @@ import {
 	type Iri,
 	type QueryResult,
 } from "./data/client";
+import {
+	GATE_SCOPE_OPTIONS,
+	GATE_SCOPE_QUERY,
+	RELEASE_DECISIONS_QUERY,
+	RELEASE_VERSIONS_QUERY,
+	homesFromRows,
+	itemsAtGate,
+	releaseVersions,
+} from "./data/gate-scope";
 import { McpProtocolError, shouldRetryAisep } from "./data/mcp-client";
 import { useAisepList, useAisepT, type AisepMessageKey } from "./i18n";
 
@@ -88,8 +98,8 @@ function slugOfModel(iri: Iri): string | undefined {
 }
 
 /**
- * Models that are Approved on main (§5.9 check 6; aisep #95): once a model is approved as a whole (a release approves
- * one), any change to its members needs a new approval of the whole model.
+ * Models that are Approved on main (§5.9 check 6; aisep #95): once a model is approved as a whole (as the release
+ * of 2026-11-24 did), any change to its members needs a new approval of the whole model.
  */
 export const APPROVED_MODELS_QUERY = `SELECT ?model WHERE { ?model a arch:Model ; arch:approvalState arch:Approved }`;
 
@@ -432,6 +442,36 @@ function ApprovalSection({
 		staleTime: Number.POSITIVE_INFINITY,
 		refetchOnWindowFocus: false,
 	});
+	// Which gate each changed element belongs to, and which of them main already approved (must be approved again).
+	const scope = useQuery({
+		queryKey: ["aisep", "gate", "scope", commit, diff.base.mainRef ?? DEFAULT_MAIN_REF],
+		enabled: !release,
+		queryFn: async ({ signal }) => {
+			const [homes, approved] = await Promise.all([
+				client.query(GATE_SCOPE_QUERY, { ref: commit, ...GATE_SCOPE_OPTIONS }, { signal }),
+				client.query(APPROVED_QUERY, { ref: diff.base.mainRef ?? DEFAULT_MAIN_REF, limit: QUERY_LIMIT_MAX }, { signal }),
+			]);
+			return { homes: homesFromRows(homes), approved: new Set(iriColumn(approved, "element")) };
+		},
+		retry: shouldRetryAisep,
+		staleTime: Number.POSITIVE_INFINITY,
+		refetchOnWindowFocus: false,
+	});
+	// The versions a release can name and what the release gate already decided about each, on R itself.
+	const versions = useQuery({
+		queryKey: ["aisep", "gate", "versions", commit],
+		enabled: release,
+		queryFn: async ({ signal }) => {
+			const [found, decisions] = await Promise.all([
+				client.query(RELEASE_VERSIONS_QUERY, { ref: commit, limit: QUERY_LIMIT_MAX }, { signal }),
+				client.query(RELEASE_DECISIONS_QUERY, { ref: commit, limit: QUERY_LIMIT_MAX }, { signal }),
+			]);
+			return releaseVersions(found, decisions);
+		},
+		retry: shouldRetryAisep,
+		staleTime: Number.POSITIVE_INFINITY,
+		refetchOnWindowFocus: false,
+	});
 	// Without the exclusion set there is no safe prefill (a Stakeholder would slip in): the form waits for it.
 	const candidates = approvalCandidates(diff, notApprovable.data ?? new Set());
 	const gateCheck = useGateCheck(client, commit);
@@ -455,7 +495,7 @@ function ApprovalSection({
 		retry: shouldRetryAisep,
 	});
 	const reapprove = new Set([...changedModels(diff)].filter((slug) => approvedOnMain.data?.has(slug)));
-	// A release approves a whole model (aisep models/workbench :reqApproveRelease): any model with a human approver.
+	// A release approves one version of a model (aisep models/workbench :reqApproveRelease): any model with a human approver.
 	const releasePrefix = releaseCommitPrefix(branch);
 	const models = release
 		? [...new Set((approvers.data ?? []).flatMap((a) => slugOfModel(a.model) ?? []))].sort()
@@ -478,7 +518,9 @@ function ApprovalSection({
 	const [chosenGate, setGate] = useState<GateId>("GateArchitecture");
 	const gate: GateId = release ? "GateRelease" : chosenGate;
 	const [chosenApprover, setApprover] = useState<Iri | undefined>();
-	const [unchecked, setUnchecked] = useState<ReadonlySet<Iri>>(new Set());
+	// Boxes the user flipped from their default, per gate: another gate starts from its own defaults.
+	const [flipped, setFlipped] = useState<ReadonlySet<string>>(new Set());
+	const [chosenVersion, setVersion] = useState<Iri>();
 	// The branch tip may already be an approval commit (an approval written earlier, from this page or elsewhere): then
 	// the head on screen is that commit, and approving it writes a second approval on top. Same query (and cache entry)
 	// as the progress bar above (AisepApprovalProgress), which polls it.
@@ -511,11 +553,25 @@ function ApprovalSection({
 				? chosenApprover
 				: undefined;
 	const wholeModel = !release && model !== undefined && reapprove.has(model) ? modelIri(model) : undefined;
+	const atGate = itemsAtGate(items, gate, scope.data?.homes ?? new Map(), scope.data?.approved ?? new Set());
+	const preselected = new Set([...(wholeModel ? [wholeModel] : []), ...atGate.preselected.map((item) => item.iri)]);
+	// The merge check refuses these, and no gate offers them: say so instead of leaving the PR stuck without a word.
+	const changedReleased = atGate.versions.filter((item) => scope.data?.approved.has(item.iri));
+	const isChecked = (iri: Iri) => preselected.has(iri) !== flipped.has(`${gate} ${iri}`);
+	const flip = (iri: Iri) =>
+		setFlipped((prev) => {
+			const next = new Set(prev);
+			if (!next.delete(`${gate} ${iri}`)) next.add(`${gate} ${iri}`);
+			return next;
+		});
+	// Never preselected, not even a single one (as the model, #93); a version already released on main cannot be chosen.
+	const modelVersions = model ? (versions.data ?? []).filter((v) => v.model === modelIri(model)) : [];
+	const version = modelVersions.find((v) => v.iri === chosenVersion && v.state !== "Approved");
 	const approves = release
-		? model
-			? [modelIri(model)]
+		? version
+			? [version.iri]
 			: []
-		: [...(wholeModel ? [wholeModel] : []), ...items.map((item) => item.iri)].filter((iri) => !unchecked.has(iri));
+		: [...(wholeModel ? [wholeModel] : []), ...[...atGate.preselected, ...atGate.others].map((item) => item.iri)].filter(isChecked);
 	const mutationKey = approvalMutationKey(branch, commit);
 	// Set in the click handler itself: a second click before React re-renders the disabled button must not write again.
 	const submitting = useRef(false);
@@ -574,16 +630,26 @@ function ApprovalSection({
 			</GateSection>
 		);
 	}
-	if (notApprovable.isError) {
+	if (notApprovable.isError || scope.isError) {
 		return (
 			<GateSection titleKey="gate.approval.title" status={null}>
 				<p role="alert" className="text-xs text-destructive">
-					<AisepErrorText k="gate.approval.notApprovableFailed" error={notApprovable.error} />
+					<AisepErrorText k="gate.approval.notApprovableFailed" error={notApprovable.error ?? scope.error} />
 				</p>
 			</GateSection>
 		);
 	}
-	if (notApprovable.isLoading) {
+	if (release && versions.isError) {
+		return (
+			<GateSection titleKey="gate.approval.title" status={null}>
+				<p role="alert" className="text-xs text-destructive">
+					<AisepErrorText k="gate.approval.releaseVersionsFailed" error={versions.error} />
+				</p>
+			</GateSection>
+		);
+	}
+	// isPending, not isLoading: an offline browser pauses the read, and no ownership must not look like "nothing owned".
+	if (notApprovable.isLoading || (release ? versions.isPending : scope.isPending)) {
 		return (
 			<GateSection titleKey="gate.approval.title" status={t("section.loading")} />
 		);
@@ -655,7 +721,11 @@ function ApprovalSection({
 		>
 			<div className="flex flex-wrap items-end gap-3 text-xs">
 				{release || models.length > 1 ? (
-					<LabeledSelect label={t("gate.approval.model")} value={model} onValueChange={setModel}
+					<LabeledSelect label={t("gate.approval.model")} value={model}
+						onValueChange={(slug) => {
+							setModel(slug);
+							setVersion(undefined);
+						}}
 						placeholder={release ? t("gate.approval.releaseModelPlaceholder") : undefined}
 						options={models.map((slug) => ({ value: slug, label: slug }))} />
 				) : null}
@@ -670,50 +740,83 @@ function ApprovalSection({
 				) : null}
 			</div>
 			{release ? (
-				model !== undefined && approver !== undefined ? (
-					<p className="text-xs">
-						{t("gate.approval.releaseApproves", {
-							model,
-							approver: modelApprovers.find((a) => a.iri === approver)?.prefLabel ?? "",
-						})}
-					</p>
-				) : null
+				model === undefined ? null : modelVersions.length === 0 ? (
+					<p role="alert" className="text-xs text-destructive">{t("gate.approval.releaseNoVersions", { model })}</p>
+				) : (
+					<>
+						<fieldset className="flex flex-col gap-1 text-xs">
+							<legend className="mb-1 text-muted-foreground">{t("gate.approval.releaseVersions")}</legend>
+							{modelVersions.map((v) => (
+								<label key={v.iri} className="flex flex-wrap items-center gap-x-2" title={v.iri}>
+									<input
+										type="radio"
+										name="aisep-release-version"
+										disabled={v.state === "Approved"}
+										checked={version?.iri === v.iri}
+										onChange={() => setVersion(v.iri)}
+									/>
+									<span>{v.label}</span>
+									<span className="break-all font-mono text-muted-foreground">{v.packageUrl}</span>
+									<span className={VERSION_STATE[v.state].className}>{t(VERSION_STATE[v.state].key)}</span>
+								</label>
+							))}
+						</fieldset>
+						{version && approver !== undefined ? (
+							<p className="text-xs">
+								{t("gate.approval.releaseApproves", {
+									version: version.label,
+									packageUrl: version.packageUrl,
+									model,
+									approver: modelApprovers.find((a) => a.iri === approver)?.prefLabel ?? "",
+								})}
+							</p>
+						) : null}
+					</>
+				)
 			) : (
-			<fieldset className="flex flex-col gap-1 text-xs">
-				<legend className="mb-1 text-muted-foreground">{t("gate.approval.approves")}</legend>
-				{wholeModel ? (
-					<label className="flex items-center gap-2" title={wholeModel}>
-						<Checkbox
-							checked={!unchecked.has(wholeModel)}
-							onCheckedChange={(checked) =>
-								setUnchecked((prev) => {
-									const next = new Set(prev);
-									if (checked === true) next.delete(wholeModel);
-									else next.add(wholeModel);
-									return next;
-								})
-							}
-						/>
-						{t("gate.approval.wholeModel", { model: model ?? "" })}
-					</label>
-				) : null}
-				{items.map((item) => (
-					<label key={item.iri} className="flex items-center gap-2" title={item.iri}>
-						<Checkbox
-							checked={!unchecked.has(item.iri)}
-							onCheckedChange={(checked) =>
-								setUnchecked((prev) => {
-									const next = new Set(prev);
-									if (checked === true) next.delete(item.iri);
-									else next.add(item.iri);
-									return next;
-								})
-							}
-						/>
-						{item.label ?? localName(item.iri)}
-					</label>
-				))}
-			</fieldset>
+				<>
+					<fieldset className="flex flex-col gap-1 text-xs">
+						<legend className="mb-1 text-muted-foreground">{t("gate.approval.approves", { gate: t(GATE_TEXT[gate]) })}</legend>
+						{wholeModel ? (
+							<CheckRow iri={wholeModel} checked={isChecked(wholeModel)} onFlip={flip}>
+								{t("gate.approval.wholeModel", { model: model ?? "" })}
+							</CheckRow>
+						) : null}
+						{atGate.preselected.map((item) => (
+							<CheckRow key={item.iri} iri={item.iri} checked={isChecked(item.iri)} onFlip={flip}>
+								{item.label ?? localName(item.iri)}
+								{atGate.reapprove.has(item.iri) ? <span className="text-warning">{t("gate.approval.reapprove")}</span> : null}
+							</CheckRow>
+						))}
+						{preselected.size === 0 ? <p className="text-muted-foreground">{t("gate.approval.gateNone", { gate: t(GATE_TEXT[gate]) })}</p> : null}
+					</fieldset>
+					{atGate.others.length ? (
+						<fieldset className="flex flex-col gap-1 text-xs">
+							<legend className="mb-1 text-muted-foreground">{t("gate.approval.others")}</legend>
+							{atGate.others.map((item) => (
+								<CheckRow key={item.iri} iri={item.iri} checked={isChecked(item.iri)} onFlip={flip}>
+									{item.label ?? localName(item.iri)}
+									{atGate.reapprove.has(item.iri) ? <span className="text-warning">{t("gate.approval.reapprove")}</span> : null}
+								</CheckRow>
+							))}
+						</fieldset>
+					) : null}
+					{atGate.versions.length ? (
+						<p role="note" className="text-caption text-muted-foreground">
+							{t("gate.approval.versionsElsewhere", { items: list(atGate.versions.map((i) => i.label ?? localName(i.iri))) })}
+						</p>
+					) : null}
+					{changedReleased.length ? (
+						<p role="note" className="text-xs text-warning">
+							{t("gate.approval.versionsChanged", { items: list(changedReleased.map((i) => i.label ?? localName(i.iri))) })}
+						</p>
+					) : null}
+					{atGate.facts.length ? (
+						<p role="note" className="text-caption text-muted-foreground">
+							{t("gate.approval.facts", { items: list(atGate.facts.map((i) => i.label ?? localName(i.iri))) })}
+						</p>
+					) : null}
+				</>
 			)}
 			{release && mainHead.data !== undefined && releaseBlocked ? (
 				<p role="alert" className="text-xs text-destructive">
@@ -767,6 +870,21 @@ function ApprovalSection({
 				</p>
 			) : null}
 		</GateSection>
+	);
+}
+
+const VERSION_STATE = {
+	Proposed: { key: "gate.approval.version.Proposed", className: "text-muted-foreground" },
+	Approved: { key: "gate.approval.version.Approved", className: "text-success" },
+	Rejected: { key: "gate.approval.version.Rejected", className: "text-warning" },
+} as const satisfies Record<string, { key: AisepMessageKey; className: string }>;
+
+function CheckRow({ iri, checked, onFlip, children }: { iri: Iri; checked: boolean; onFlip: (iri: Iri) => void; children: React.ReactNode }) {
+	return (
+		<label className="flex items-center gap-2" title={iri}>
+			<Checkbox checked={checked} onCheckedChange={() => onFlip(iri)} />
+			{children}
+		</label>
 	);
 }
 

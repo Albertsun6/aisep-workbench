@@ -25,6 +25,7 @@ import {
 	type ModelElement,
 } from "./data/client";
 import { FixtureClient, fixtureClient } from "./data/fixture-client";
+import { GATE_SCOPE_OPTIONS, GATE_SCOPE_QUERY, homesFromRows, type Home } from "./data/gate-scope";
 import { McpModelClient, shouldRetryAisep } from "./data/mcp-client";
 import { useAisepList, useAisepT, type AisepMessageKey } from "./i18n";
 
@@ -81,6 +82,15 @@ export function AisepWorkbenchPage({
 		queryFn: async ({ signal }) => elementsFromRows(await client.query(PENDING_QUERY, {}, { signal })),
 		retry: shouldRetryAisep,
 	});
+	// Which gate each pending element waits for; a fact recorded after an approval waits for none and is not pending.
+	// The recorded offline fixtures have no answer for it: the list then shows as before, without the gate names.
+	const homes = useQuery({
+		queryKey: ["aisep", "pending-homes"],
+		queryFn: async ({ signal }) => homesFromRows(await client.query(GATE_SCOPE_QUERY, GATE_SCOPE_OPTIONS, { signal })),
+		enabled: !(client instanceof FixtureClient),
+		retry: shouldRetryAisep,
+	});
+	const pendingItems = pending.data?.elements.filter((item) => homes.data?.get(item.iri) !== "fact");
 	// §2 row 3 (Q2=A): approvals are committed on the session branch, so main still derives Proposed until the merge;
 	// each session branch is asked which elements its own records approve, so nobody approves them twice.
 	const agentSessions = useAgentSessions(sessions);
@@ -156,15 +166,22 @@ export function AisepWorkbenchPage({
 					</ElementSection>
 					<ElementSection
 						titleKey="section.gates.title"
-						items={pending.data?.elements}
+						items={pendingItems}
 						truncated={pending.data?.truncated}
 						meta={(item) => {
 							const onBranches = approvedBranches.get(item.iri);
-							return onBranches ? t("section.gates.approvedOnBranch", { branch: list(onBranches) }) : null;
+							if (onBranches) return t("section.gates.approvedOnBranch", { branch: list(onBranches) });
+							if (!homes.data) return null;
+							return t(PENDING_AT[homes.data.get(item.iri) ?? "none"]);
 						}}
 						isLoading={pending.isLoading}
 						isError={pending.isError}
 					>
+						{homes.isError ? (
+							<p role="note" className="text-caption text-warning">
+								<AisepErrorText k="section.gates.homesUnknown" error={homes.error} />
+							</p>
+						) : null}
 						<GateBranches client={client} gateLinks={!(client instanceof FixtureClient)} />
 						{unknownBranches.length ? (
 							<p role="alert" className="text-caption text-warning">
@@ -500,6 +517,16 @@ const STATE_TEXT: Record<ApprovalState | "none", AisepMessageKey> = {
 	Rejected: "state.Rejected",
 	Superseded: "state.Superseded",
 	none: "state.none",
+};
+
+const PENDING_AT: Record<Home | "none", AisepMessageKey> = {
+	GateRequirements: "section.gates.at.GateRequirements",
+	GateArchitecture: "section.gates.at.GateArchitecture",
+	GateDesign: "section.gates.at.GateDesign",
+	GateMerge: "section.gates.at.GateMerge",
+	GateRelease: "section.gates.at.GateRelease",
+	fact: "section.gates.at.none",
+	none: "section.gates.at.none",
 };
 
 /** Worktree edits do not move the branch head, so there is no other invalidation signal (§8 step 4). */
