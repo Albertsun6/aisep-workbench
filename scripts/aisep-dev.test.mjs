@@ -1,13 +1,13 @@
-// scripts/aisep-dev.mjs 的定时 fetch（autoFetchOnce）：在临时的本地仓库对上跑真实 git，不碰 ~/Desktop/AISEP。
+// scripts/aisep-dev.mjs 的定时 fetch（autoFetchOnce）：在临时的本地仓库对上跑真实 git，不碰本机的 AISEP 目录。
 // node --test scripts/aisep-dev.test.mjs
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 
-import { autoFetchOnce, effectiveContent, findNestedCheckouts, parseServerCommand } from './aisep-dev.mjs';
+import { autoFetchOnce, effectiveContent, findNestedCheckouts, inferRoot, parseServerCommand } from './aisep-dev.mjs';
 
 const ENV = {
 	...process.env,
@@ -263,4 +263,34 @@ test('嵌套检出扫描：不把专用检出自身报成嵌套检出', (t) => {
 	const found = findNestedCheckouts(serve);
 	assert.ok(!found.some((p) => realpathSync(p) === realpathSync(serve)), `把专用检出自身报成了嵌套检出：${found.join('、')}`);
 	assert.deepEqual(found, []);
+});
+
+/** AISEP/aisep（像 aisep 仓库）与 AISEP/wb/.claude/worktrees/x（工作台的 worktree）。 */
+function rootSetup(t) {
+	const root = join(realpathSync(mkdtempSync(join(tmpdir(), 'aisep-dev-root-'))), 'AISEP');
+	t.after(() => rmSync(dirname(root), { recursive: true, force: true }));
+	mkdirSync(join(root, 'aisep/.git'), { recursive: true });
+	mkdirSync(join(root, 'aisep/aisep'));
+	writeFileSync(join(root, 'aisep/aisep/server.py'), '');
+	const worktrees = join(root, 'wb/.claude/worktrees');
+	mkdirSync(join(worktrees, 'x'), { recursive: true });
+	return { root, worktrees };
+}
+
+test('默认根目录：从脚本所在检出往上找到放着 aisep 仓库的目录，不认恰好叫 aisep 的 worktree', (t) => {
+	const { root, worktrees } = rootSetup(t);
+	mkdirSync(join(worktrees, 'aisep'));
+	writeFileSync(join(worktrees, 'aisep/.git'), 'gitdir: elsewhere');
+	assert.equal(inferRoot(join(worktrees, 'x')), root);
+	assert.equal(inferRoot(join(root, 'wb')), root);
+});
+
+test('AISEP_ROOT 指的目录不存在：preflight 说一句找不到仓库，不打堆栈', (t) => {
+	const { root } = rootSetup(t);
+	const run = spawnSync(process.execPath, [join(import.meta.dirname, 'aisep-dev.mjs'), 'preflight', 'feat/x'], {
+		encoding: 'utf8',
+		env: { PATH: process.env.PATH, HOME: root, AISEP_ROOT: join(root, 'gone') },
+	});
+	assert.equal(run.status, 1);
+	assert.equal(run.stderr.trim(), `错误：找不到 aisep 仓库：${join(root, 'gone/aisep')}（用 AISEP_ROOT 指定它的上级目录）`);
 });

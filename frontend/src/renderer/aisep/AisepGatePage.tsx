@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageTopbar, PageTopbarTitle } from "../components/PageTopbar";
 import { APPROVAL_STAGE_TEXT, AisepApprovalProgress, AisepErrorText, approvalProgressKey } from "./AisepApprovalProgress";
-import { DEFAULT_MAIN_REF, approvalCoverage, approvalProgress, coveringRecords, isCovered } from "./data/approval-progress";
+import { AISEP_NS, DEFAULT_MAIN_REF, approvalCoverage, approvalProgress, coveringRecords, isCovered } from "./data/approval-progress";
 import { modelClient, releaseCommitPrefix } from "./AisepWorkbenchPage";
 import {
 	APPROVED_QUERY,
@@ -206,6 +206,8 @@ export function AisepGatePage({ branch, client = modelClient }: { branch: string
 		refetchOnReconnect: false,
 	});
 	const head = diff.data?.head.kind === "ref" ? diff.data.head.commit : undefined;
+	const queryClient = useQueryClient();
+	const approvalRef = useRef<HTMLDivElement>(null);
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col bg-background">
@@ -218,9 +220,17 @@ export function AisepGatePage({ branch, client = modelClient }: { branch: string
 			/>
 			<div className="min-h-0 flex-1 overflow-y-auto">
 				<div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-6 pt-3 pb-6">
-					<a href="#/aisep" className={`${buttonVariants({ variant: "link" })} self-start text-xs`}>
-						{t("gate.back")}
-					</a>
+					<div className="flex items-center gap-2">
+						<a href="#/aisep" className={`${buttonVariants({ variant: "link" })} text-xs`}>
+							{t("gate.back")}
+						</a>
+						{/* A button, not an anchor: the hash is the route. */}
+						{head && !diff.isError ? (
+							<Button variant="link" className="text-xs" onClick={() => approvalRef.current?.scrollIntoView({ block: "start" })}>
+								{t("gate.toApproval")}
+							</Button>
+						) : null}
+					</div>
 					<p role="status" aria-live="polite" className="text-xs text-muted-foreground empty:-mt-6">
 						{diff.isLoading ? t("section.loading") : null}
 					</p>
@@ -234,7 +244,20 @@ export function AisepGatePage({ branch, client = modelClient }: { branch: string
 							<AisepApprovalProgress client={client} branch={branch} mainRef={diff.data.base.mainRef} />
 							<DiffSection diff={diff.data} branch={branch} head={head} />
 							<CheckSection client={client} commit={head} />
-							<ApprovalSection client={client} branch={branch} diff={diff.data} commit={head} />
+							{/* Keyed by the commit: after "refresh this page" nothing chosen for the old one carries over. */}
+							<div ref={approvalRef}>
+								<ApprovalSection
+									key={head}
+									client={client}
+									branch={branch}
+									diff={diff.data}
+									commit={head}
+									onRefresh={() => {
+										void diff.refetch();
+										void queryClient.invalidateQueries({ queryKey: approvalProgressKey(branch) });
+									}}
+								/>
+							</div>
 						</>
 					) : null}
 				</div>
@@ -427,11 +450,14 @@ function ApprovalSection({
 	branch,
 	diff,
 	commit,
+	onRefresh,
 }: {
 	client: AisepModelClient;
 	branch: string;
 	diff: DiffResult;
 	commit: string;
+	/** Reads the branch again and pins its new head. */
+	onRefresh: () => void;
 }) {
 	const t = useAisepT();
 	const list = useAisepList();
@@ -520,8 +546,7 @@ function ApprovalSection({
 	// A release names no model until the person picks one (#93: the alphabetically first was approved by mistake).
 	const model =
 		chosenModel !== undefined && models.includes(chosenModel) ? chosenModel : release ? undefined : models[0];
-	const [chosenGate, setGate] = useState<GateId>("GateArchitecture");
-	const gate: GateId = release ? "GateRelease" : chosenGate;
+	const [chosenGate, setGate] = useState<GateId>();
 	const [chosenApprover, setApprover] = useState<Iri | undefined>();
 	// Boxes the user flipped from their default, per gate: another gate starts from its own defaults.
 	const [flipped, setFlipped] = useState<ReadonlySet<string>>(new Set());
@@ -558,8 +583,22 @@ function ApprovalSection({
 				? chosenApprover
 				: undefined;
 	const wholeModel = !release && model !== undefined && reapprove.has(model) ? approvedOnMain.data?.get(model) : undefined;
-	const atGate = itemsAtGate(items, gate, scope.data?.homes ?? new Map(), scope.data?.approved ?? new Set());
-	const preselected = new Set([...(wholeModel ? [wholeModel] : []), ...atGate.preselected.map((item) => item.iri)]);
+	const at = (id: GateId) => itemsAtGate(items, id, scope.data?.homes ?? new Map(), scope.data?.approved ?? new Set());
+	const defaultsOf = (id: GateId) => [...(wholeModel ? [wholeModel] : []), ...at(id).preselected.map((item) => item.iri)];
+	// Where the form starts: the first gate with default ticks this head has not approved yet, else the one approved last
+	// (newest record first), else none. All of it is read from Git, so a reload starts at the same gate. Until it is read
+	// no gate is shown, so that none is swapped under the person reading it.
+	const gateKnown = (coverage.data !== undefined || coverage.isError) && !approvedOnMain.isPending;
+	const defaultGate = gateKnown
+		? (BRANCH_GATES.find((id) => {
+				const iris = defaultsOf(id);
+				return iris.length > 0 && !(coverage.data && isCovered(coverage.data, id, iris));
+			}) ?? BRANCH_GATES.find((id) => coverage.data?.approved[0]?.gate === `${AISEP_NS}${id}`))
+		: undefined;
+	const gate: GateId | undefined = release ? "GateRelease" : (chosenGate ?? defaultGate);
+	// Without a gate nothing is ticked or offered; the notes below are the same at every gate.
+	const atGate = at(gate ?? "GateArchitecture");
+	const preselected = new Set(gate ? defaultsOf(gate) : []);
 	// The merge check refuses these, and no gate offers them: say so instead of leaving the PR stuck without a word.
 	const changedReleased = atGate.versions.filter((item) => scope.data?.approved.has(item.iri));
 	const isChecked = (iri: Iri) => preselected.has(iri) !== flipped.has(`${gate} ${iri}`);
@@ -576,7 +615,9 @@ function ApprovalSection({
 		? version
 			? [version.iri]
 			: []
-		: [...(wholeModel ? [wholeModel] : []), ...[...atGate.preselected, ...atGate.others].map((item) => item.iri)].filter(isChecked);
+		: !gate
+			? []
+			: [...(wholeModel ? [wholeModel] : []), ...[...atGate.preselected, ...atGate.others].map((item) => item.iri)].filter(isChecked);
 	const mutationKey = approvalMutationKey(branch, commit);
 	// Set in the click handler itself: a second click before React re-renders the disabled button must not write again.
 	const submitting = useRef(false);
@@ -592,7 +633,7 @@ function ApprovalSection({
 				}
 			}
 			return client.recordApproval(
-				approvalInput(branch, diff, { model: model as string, gate, decision, approvedBy: approver as Iri, approves }),
+				approvalInput(branch, diff, { model: model as string, gate: gate as GateId, decision, approvedBy: approver as Iri, approves }),
 				{ timeoutMs: GATE_TIMEOUT_MS },
 			);
 		},
@@ -694,7 +735,11 @@ function ApprovalSection({
 	// The same gate and elements are already approved on this head: approving again only writes a second record (the
 	// server dedupes by head commit, and the head is now the approval commit). No confirmation lifts this; a rejection,
 	// another gate or other elements still go through the confirmation above.
-	const covered = !recorded && coverage.data !== undefined && isCovered(coverage.data, gate, approves);
+	const covered = !recorded && gate !== undefined && coverage.data !== undefined && isCovered(coverage.data, gate, approves);
+	// The branch went on (seen by the progress poll): what is on screen is no longer what an approval would follow. The
+	// page never moves to the new head by itself.
+	const branchHead = progress.data?.head;
+	const moved = branchHead !== undefined && branchHead !== commit;
 	const needsConfirm = confirmReason !== undefined;
 	const confirmedRepeat = confirmReason !== undefined && confirmedFor === confirmReason;
 	const ready =
@@ -702,6 +747,7 @@ function ApprovalSection({
 		approver !== undefined &&
 		!writing &&
 		!recorded &&
+		!moved &&
 		(progress.data !== undefined || progress.isError) &&
 		(coverage.data !== undefined || coverage.isError) &&
 		(release || !approvedOnMain.isPending) &&
@@ -734,7 +780,8 @@ function ApprovalSection({
 						placeholder={release ? t("gate.approval.releaseModelPlaceholder") : undefined}
 						options={models.map((slug) => ({ value: slug, label: slug }))} />
 				) : null}
-				<LabeledSelect label={t("gate.approval.gate")} value={gate} onValueChange={(value) => setGate(value as GateId)}
+				<LabeledSelect label={t("gate.approval.gate")} value={gate ?? ""} onValueChange={(value) => setGate(value as GateId)}
+					placeholder={t(gateKnown ? "gate.approval.gatePlaceholder" : "section.loading")}
 					options={(release ? (["GateRelease"] as const) : BRANCH_GATES).map((id) => ({ value: id, label: t(GATE_TEXT[id]) }))} />
 				{modelApprovers.length ? (
 					<LabeledSelect label={t("gate.approval.approver")} value={approver ?? ""} onValueChange={setApprover}
@@ -742,6 +789,10 @@ function ApprovalSection({
 						options={modelApprovers.map((a) => ({ value: a.iri, label: a.prefLabel }))} />
 				) : model !== undefined && approvers.isSuccess ? (
 					<p className="text-destructive">{t("gate.approval.noApprovers")}</p>
+				) : !release && approvers.isError ? (
+					<p role="alert" className="text-destructive">
+						<AisepErrorText k="gate.approval.approversFailed" error={approvers.error} />
+					</p>
 				) : null}
 			</div>
 			{release ? (
@@ -780,22 +831,24 @@ function ApprovalSection({
 				)
 			) : (
 				<>
-					<fieldset className="flex flex-col gap-1 text-xs">
-						<legend className="mb-1 text-muted-foreground">{t("gate.approval.approves", { gate: t(GATE_TEXT[gate]) })}</legend>
-						{wholeModel ? (
-							<CheckRow iri={wholeModel} checked={isChecked(wholeModel)} onFlip={flip}>
-								{t("gate.approval.wholeModel", { model: model ?? "" })}
-							</CheckRow>
-						) : null}
-						{atGate.preselected.map((item) => (
-							<CheckRow key={item.iri} iri={item.iri} checked={isChecked(item.iri)} onFlip={flip}>
-								{item.label ?? localName(item.iri)}
-								{atGate.reapprove.has(item.iri) ? <span className="text-warning">{t("gate.approval.reapprove")}</span> : null}
-							</CheckRow>
-						))}
-						{preselected.size === 0 ? <p className="text-muted-foreground">{t("gate.approval.gateNone", { gate: t(GATE_TEXT[gate]) })}</p> : null}
-					</fieldset>
-					{atGate.others.length ? (
+					{gate ? (
+						<fieldset className="flex flex-col gap-1 text-xs">
+							<legend className="mb-1 text-muted-foreground">{t("gate.approval.approves", { gate: t(GATE_TEXT[gate]) })}</legend>
+							{wholeModel ? (
+								<CheckRow iri={wholeModel} checked={isChecked(wholeModel)} onFlip={flip}>
+									{t("gate.approval.wholeModel", { model: model ?? "" })}
+								</CheckRow>
+							) : null}
+							{atGate.preselected.map((item) => (
+								<CheckRow key={item.iri} iri={item.iri} checked={isChecked(item.iri)} onFlip={flip}>
+									{item.label ?? localName(item.iri)}
+									{atGate.reapprove.has(item.iri) ? <span className="text-warning">{t("gate.approval.reapprove")}</span> : null}
+								</CheckRow>
+							))}
+							{preselected.size === 0 ? <p className="text-muted-foreground">{t("gate.approval.gateNone", { gate: t(GATE_TEXT[gate]) })}</p> : null}
+						</fieldset>
+					) : null}
+					{gate && atGate.others.length ? (
 						<fieldset className="flex flex-col gap-1 text-xs">
 							<legend className="mb-1 text-muted-foreground">{t("gate.approval.others")}</legend>
 							{atGate.others.map((item) => (
@@ -833,10 +886,18 @@ function ApprovalSection({
 				<p role="alert" className="text-xs text-destructive">{t("gate.approval.releaseMainUnknown")}</p>
 			) : null}
 			{gateFailed ? <p className="text-xs text-destructive">{t("gate.approval.gateFailed")}</p> : null}
-			{covered && coverage.data ? (
+			{covered && gate && coverage.data ? (
 				<p role="note" className="text-xs text-warning">
 					{t("gate.approval.alreadyCovered", { records: list(coveringRecords(coverage.data, gate, approves).map(localName)) })}
 				</p>
+			) : null}
+			{moved && !writing && recorded?.commit !== branchHead ? (
+				<div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">
+					<p>{t("gate.approval.headMoved", { tip: branchHead.slice(0, 7), head: commit.slice(0, 7) })}</p>
+					<Button variant="secondary" size="sm" onClick={onRefresh}>
+						{t("gate.approval.refreshPage")}
+					</Button>
+				</div>
 			) : null}
 			{needsConfirm && !recorded ? (
 				<div role="note" className="flex flex-col gap-1 text-xs text-warning">
