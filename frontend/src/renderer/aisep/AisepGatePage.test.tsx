@@ -8,6 +8,7 @@ import { appI18n } from "../i18n";
 import { Store as OxStore } from "oxigraph";
 import { APPROVED_MODELS_QUERY, APPROVERS_QUERY, AisepGatePage, NOT_APPROVABLE_QUERY, approvalCandidates, changedModels } from "./AisepGatePage";
 import {
+	APPROVED_QUERY,
 	AisepToolError,
 	iriColumn,
 	type AisepModelClient,
@@ -16,9 +17,11 @@ import {
 	type DiffResult,
 	type GateResult,
 	type QueryResult,
+	type SelectResult,
 } from "./data/client";
 import { APPROVAL_COVERAGE_QUERY, APPROVAL_RECORDS_QUERY } from "./data/approval-progress";
 import { fixtureClient } from "./data/fixture-client";
+import { GATE_SCOPE_QUERY, RELEASE_DECISIONS_QUERY, RELEASE_VERSIONS_QUERY } from "./data/gate-scope";
 import { McpProtocolError } from "./data/mcp-client";
 import staleHead from "./data/fixtures/error-stale-head.json";
 import gateApproval from "./data/fixtures/gate-approval.json";
@@ -50,6 +53,40 @@ function progressRecords(ref: string, approved: boolean): QueryResult {
 	return { kind: "select", variables: ["record", "decision"], rows, truncated: false };
 }
 const DECISION_APPROVED = "https://aisep.example/ont/aisep#DecisionApproved";
+
+/** Every element of the recorded diff belongs to the architecture gate; each model has one version, not decided yet. */
+const VERSION = `${M}quotationPackage`;
+function scopeAnswer(sparql: string): QueryResult {
+	const iri = (value: string) => ({ type: "iri" as const, value });
+	const answer = (rows: SelectResult["rows"]): QueryResult => ({ kind: "select", variables: [], rows, truncated: false });
+	if (sparql === GATE_SCOPE_QUERY) {
+		const architecture = iri("https://meta.linked.archi/archimate4/onto#BusinessDomainElement");
+		return answer((diff.items ?? []).map((item) => ({ element: iri(item.iri), class: architecture })));
+	}
+	if (sparql === RELEASE_VERSIONS_QUERY) {
+		return answer(
+			["procurement", "workbench"].map((model) => ({
+				version: iri(model === "procurement" ? VERSION : `https://aisep.example/model/${model}/v1`),
+				prefLabel: { type: "literal" as const, value: "发布包", lang: "zh" },
+				model: iri(`https://aisep.example/model/${model}/`),
+				packageUrl: { type: "literal" as const, value: "pkg:generic/x@1.0" },
+			})),
+		);
+	}
+	if (sparql === RELEASE_DECISIONS_QUERY || sparql === APPROVED_QUERY) return answer([]);
+	throw new Error(`unexpected query ${sparql}`);
+}
+/** The release page's sentence naming what one decision is about. */
+function releaseApprovesText(model: string, approver: string) {
+	return en["gate.approval.releaseApproves"]
+		.replace("{{version}}", "发布包")
+		.replace("{{packageUrl}}", "pkg:generic/x@1.0")
+		.replace("{{model}}", model)
+		.replace("{{approver}}", approver);
+}
+async function chooseVersion(approval: HTMLElement) {
+	await userEvent.click(await within(approval).findByRole("radio"));
+}
 
 function approvedModels(models: string[]): QueryResult {
 	return { kind: "select", variables: ["model"], truncated: false, rows: models.map((m) => ({ model: { type: "iri", value: m } })) };
@@ -84,7 +121,7 @@ function gateClient(overrides: Partial<AisepModelClient> = {}) {
 			if (sparql === APPROVERS_QUERY) return gateApprovers as QueryResult;
 			if (sparql === NOT_APPROVABLE_QUERY) return gateNotApprovable as QueryResult;
 			if (sparql === APPROVED_MODELS_QUERY) return approvedModels([]);
-			throw new Error(`unexpected query ${sparql}`);
+			return scopeAnswer(sparql);
 		},
 		recordApproval: async (input: ApprovalInput) => (calls.approve.push(input), gateApproval as ApprovalResult),
 		...overrides,
@@ -128,7 +165,7 @@ describe("AisepGatePage", () => {
 				[APPROVED_MODELS_QUERY, { ref: diff.base.mainRef }],
 			]),
 		);
-		expect(calls.query).toHaveLength(3);
+		expect(calls.query).toHaveLength(5);
 		const progress = screen.getByRole("region", { name: en["gate.progress.title"] });
 		expect(await within(progress).findByText(en["gate.progress.stage.pending"])).toHaveAttribute("aria-current", "step");
 		expect(calls.progress).toEqual(
@@ -421,7 +458,7 @@ describe("AisepGatePage", () => {
 				if (sparql === APPROVERS_QUERY) return gateApprovers as QueryResult;
 				if (sparql === NOT_APPROVABLE_QUERY) return gateNotApprovable as QueryResult;
 				if (sparql === APPROVED_MODELS_QUERY) return approvedModels([]);
-				throw new Error(`unexpected query ${sparql}`);
+				return scopeAnswer(sparql);
 			},
 		});
 		renderGate(client);
@@ -451,7 +488,7 @@ describe("AisepGatePage", () => {
 				if (sparql === APPROVERS_QUERY) return gateApprovers as QueryResult;
 				if (sparql === NOT_APPROVABLE_QUERY) return gateNotApprovable as QueryResult;
 				if (sparql === APPROVED_MODELS_QUERY) return approvedModels([]);
-				throw new Error(`unexpected query ${sparql}`);
+				return scopeAnswer(sparql);
 			},
 		});
 		renderGate(client);
@@ -483,7 +520,7 @@ describe("AisepGatePage", () => {
 				if (sparql === APPROVERS_QUERY) return gateApprovers as QueryResult;
 				if (sparql === NOT_APPROVABLE_QUERY) return gateNotApprovable as QueryResult;
 				if (sparql === APPROVED_MODELS_QUERY) return approvedModels([]);
-				throw new Error(`unexpected query ${sparql}`);
+				return scopeAnswer(sparql);
 			},
 		});
 		renderGate(client);
@@ -658,6 +695,34 @@ describe("AisepGatePage on a branch that only changes a view's members", () => {
 		await waitFor(() => expect(calls.approve).toHaveLength(1));
 		expect(calls.approve[0].approves).toEqual([M]);
 	});
+
+	it("approves again, by its own IRI, a whole model whose root is its own (ADR-036)", async () => {
+		const R = "https://example.org/arch/procurement/";
+		const { client, calls } = approvedOnMainClient([R], viewsDiff);
+		const query = client.query.bind(client);
+		client.query = async (sparql, target, options) => {
+			const answer = await query(sparql, target, options);
+			return sparql === APPROVERS_QUERY ? (JSON.parse(JSON.stringify(answer).replaceAll(M, R)) as QueryResult) : answer;
+		};
+		renderGate(client);
+		const approval = await screen.findByRole("region", { name: en["gate.approval.title"] });
+		await within(approval).findByRole("checkbox", { name: en["gate.approval.wholeModel"].replace("{{model}}", "procurement") });
+		await chooseApprover(approval, "评审人");
+		const approve = screen.getByRole("button", { name: en["gate.approval.approve"] });
+		await waitFor(() => expect(approve).toBeEnabled());
+		await userEvent.click(approve);
+		await waitFor(() => expect(calls.approve).toHaveLength(1));
+		expect(calls.approve[0].approves).toEqual([R]);
+	});
+
+	it("approves nothing when a model approved on main is not a model IRI: it may need approving again", async () => {
+		const { client } = approvedOnMainClient(["https://example.org/a#m"], viewsDiff);
+		renderGate(client);
+		const approval = await screen.findByRole("region", { name: en["gate.approval.title"] });
+		await waitFor(() => expect(within(approval).queryAllByRole("alert").length).toBeGreaterThan(0));
+		const approve = screen.queryByRole("button", { name: en["gate.approval.approve"] });
+		if (approve) expect(approve).toBeDisabled();
+	});
 });
 
 vi.setConfig({ testTimeout: 15_000 });
@@ -701,7 +766,7 @@ function guardClient(
 				};
 			}
 			if (sparql === APPROVED_MODELS_QUERY) return approvedModels([]);
-			if (sparql !== APPROVAL_RECORDS_QUERY) throw new Error(`unexpected query ${sparql}`);
+			if (sparql !== APPROVAL_RECORDS_QUERY) return scopeAnswer(sparql);
 			if (!target.ref.startsWith(`${head}~`)) return progressRecords(target.ref, true);
 			const m = target.ref.slice(head.length).match(/^~(\d+)(\^2)?$/);
 			const records = m && !m[2] ? history[Number(m[1])] : undefined;
@@ -798,6 +863,8 @@ describe("repeat approval guard: other gate or reject", () => {
 		await within(approval).findByText(en["gate.approval.alreadyCovered"].replace("{{records}}", ARCH_RECORD.slice(M.length)));
 		await chooseGate(approval, en["gate.gates.GateDesign"]);
 		expect(within(approval).queryByText(/^This branch already approved/)).toBeNull();
+		// Outside the design gate's scope: offered, not ticked.
+		await userEvent.click(within(approval).getByRole("checkbox", { name: "报价行" }));
 		await userEvent.click(within(approval).getByRole("checkbox", { name: en["gate.approval.confirmRepeat"] }));
 		await waitFor(() => expect(approve).toBeEnabled());
 		await userEvent.click(approve);
@@ -852,6 +919,7 @@ describe("repeat approval guard: coverage unknown", () => {
 				// The branch progress reads fine (pending); only the walk from the pinned head fails.
 				if (sparql === APPROVAL_RECORDS_QUERY && !target.ref.startsWith(`${head}~`)) return progressRecords(target.ref, false);
 				if (sparql === APPROVED_MODELS_QUERY) return approvedModels([]);
+				if (sparql === GATE_SCOPE_QUERY || sparql === APPROVED_QUERY) return scopeAnswer(sparql);
 				throw new Error("socket hang up");
 			},
 		});
@@ -915,7 +983,7 @@ function approversClient(rows: unknown[]) {
 			if (sparql === APPROVERS_QUERY) return answer;
 			if (sparql === NOT_APPROVABLE_QUERY) return gateNotApprovable as QueryResult;
 			if (sparql === APPROVED_MODELS_QUERY) return approvedModels([]);
-			throw new Error(`unexpected query ${sparql}`);
+			return scopeAnswer(sparql);
 		},
 	});
 }
@@ -1036,7 +1104,7 @@ describe("approver choices", () => {
 				}
 				if (sparql === NOT_APPROVABLE_QUERY) return gateNotApprovable as QueryResult;
 				if (sparql === APPROVED_MODELS_QUERY) return approvedModels([]);
-				throw new Error(`unexpected query ${sparql}`);
+				return scopeAnswer(sparql);
 			},
 		});
 		renderGate(client);
@@ -1236,13 +1304,14 @@ describe("AisepGatePage on a release approval branch", () => {
 		return calls;
 	}
 
-	it("offers the release gate only and approves the whole model on R (acReleaseOnlyReleaseGate, acReleaseApproveRecorded)", async () => {
+	it("offers the release gate only and approves only the picked version on R (acReleaseOnlyReleaseGate, acReleaseApproveRecorded)", async () => {
 		const calls = renderRelease();
 		const approval = await screen.findByRole("region", { name: en["gate.approval.title"] });
 		await userEvent.click(await within(approval).findByRole("combobox", { name: en["gate.approval.gate"] }));
 		expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual([en["gate.gates.GateRelease"]]);
 		await userEvent.keyboard("{Escape}");
 		await chooseModel(approval, "procurement");
+		await chooseVersion(approval);
 		await chooseApprover(approval, "评审人");
 		expect(within(approval).queryByRole("checkbox")).toBeNull();
 		const approve = within(approval).getByRole("button", { name: en["gate.approval.approve"] });
@@ -1256,7 +1325,7 @@ describe("AisepGatePage on a release approval branch", () => {
 			approvedBy: (gateApprovers as QueryResult & { rows: { approver: { value: string }; prefLabel: { value: string } }[] }).rows.find(
 				(row) => row.prefLabel.value === "评审人",
 			)?.approver.value,
-			approves: [M],
+			approves: [VERSION],
 			branch: RELEASE,
 			headCommit: head,
 			expectedBaseCommit: diff.base.commit,
@@ -1279,10 +1348,11 @@ describe("AisepGatePage on a release approval branch", () => {
 		expect(within(approval).getByRole("button", { name: en["gate.approval.approve"] })).toBeDisabled();
 		expect(within(approval).getByRole("button", { name: en["gate.approval.reject"] })).toBeDisabled();
 		await chooseModel(approval, "procurement");
+		await chooseVersion(approval);
 		await chooseApprover(approval, "评审人");
 		expect(
 			within(approval).getByText(
-				en["gate.approval.releaseApproves"].replace("{{model}}", "procurement").replace("{{approver}}", "评审人"),
+				releaseApprovesText("procurement", "评审人"),
 			),
 		).toBeInTheDocument();
 		await waitFor(() => expect(within(approval).getByRole("button", { name: en["gate.approval.approve"] })).toBeEnabled());
@@ -1299,15 +1369,16 @@ describe("AisepGatePage on a release approval branch", () => {
 				if (sparql === APPROVERS_QUERY) return one;
 				if (sparql === APPROVAL_RECORDS_QUERY) return { kind: "select", variables: ["record", "decision"], rows: [], truncated: false };
 				if (sparql === APPROVED_MODELS_QUERY) return approvedModels([]);
-				throw new Error(`unexpected query ${sparql}`);
+				return scopeAnswer(sparql);
 			},
 		});
 		const approval = await screen.findByRole("region", { name: en["gate.approval.title"] });
 		expect(within(approval).queryByText(en["gate.approval.releaseApproves"].split("{{")[0], { exact: false })).toBeNull();
 		await chooseModel(approval, "procurement");
+		await chooseVersion(approval);
 		expect(
 			await within(approval).findByText(
-				en["gate.approval.releaseApproves"].replace("{{model}}", "procurement").replace("{{approver}}", "首席架构师"),
+				releaseApprovesText("procurement", "首席架构师"),
 			),
 		).toBeInTheDocument();
 	});
@@ -1316,6 +1387,7 @@ describe("AisepGatePage on a release approval branch", () => {
 		const calls = renderRelease();
 		const approval = await screen.findByRole("region", { name: en["gate.approval.title"] });
 		await chooseModel(approval, "procurement");
+		await chooseVersion(approval);
 		await chooseApprover(approval, "评审人");
 		const reject = within(approval).getByRole("button", { name: en["gate.approval.reject"] });
 		await waitFor(() => expect(reject).toBeEnabled());
@@ -1328,7 +1400,7 @@ describe("AisepGatePage on a release approval branch", () => {
 			approvedBy: (gateApprovers as QueryResult & { rows: { approver: { value: string }; prefLabel: { value: string } }[] }).rows.find(
 				(row) => row.prefLabel.value === "评审人",
 			)?.approver.value,
-			approves: [M],
+			approves: [VERSION],
 			branch: RELEASE,
 			headCommit: head,
 			expectedBaseCommit: diff.base.commit,
@@ -1345,6 +1417,7 @@ describe("AisepGatePage on a release approval branch", () => {
 			),
 		).toBeInTheDocument();
 		await chooseModel(approval, "procurement");
+		await chooseVersion(approval);
 		await chooseApprover(approval, "评审人");
 		expect(within(approval).getByRole("button", { name: en["gate.approval.approve"] })).toBeDisabled();
 		expect(within(approval).getByRole("button", { name: en["gate.approval.reject"] })).toBeDisabled();
@@ -1375,6 +1448,7 @@ describe("AisepGatePage on a release approval branch", () => {
 		const approval = await screen.findByRole("region", { name: en["gate.approval.title"] });
 		expect(await within(approval).findByText(en["gate.approval.releaseMainUnknown"])).toBeInTheDocument();
 		await chooseModel(approval, "procurement");
+		await chooseVersion(approval);
 		await chooseApprover(approval, "评审人");
 		expect(within(approval).getByRole("button", { name: en["gate.approval.approve"] })).toBeDisabled();
 		expect(within(approval).getByRole("button", { name: en["gate.approval.reject"] })).toBeDisabled();
@@ -1399,6 +1473,7 @@ describe("AisepGatePage on a release approval branch", () => {
 			),
 		).toBeInTheDocument();
 		await chooseModel(approval, "procurement");
+		await chooseVersion(approval);
 		await chooseApprover(approval, "评审人");
 		expect(within(approval).getByRole("button", { name: en["gate.approval.approve"] })).toBeDisabled();
 		expect(within(approval).getByRole("button", { name: en["gate.approval.reject"] })).toBeDisabled();
@@ -1412,6 +1487,7 @@ describe("AisepGatePage on a release approval branch", () => {
 		});
 		const approval = await screen.findByRole("region", { name: en["gate.approval.title"] });
 		await chooseModel(approval, "procurement");
+		await chooseVersion(approval);
 		await chooseApprover(approval, "评审人");
 		const approve = within(approval).getByRole("button", { name: en["gate.approval.approve"] });
 		await waitFor(() => expect(approve).toBeEnabled());
@@ -1461,24 +1537,25 @@ describe("AisepGatePage on a release approval branch", () => {
 				if (sparql === APPROVERS_QUERY) return two;
 				if (sparql === APPROVAL_RECORDS_QUERY) return { kind: "select", variables: ["record", "decision"], rows: [], truncated: false };
 				if (sparql === APPROVED_MODELS_QUERY) return approvedModels([]);
-				throw new Error(`unexpected query ${sparql}`);
+				return scopeAnswer(sparql);
 			},
 		});
 		const approval = await screen.findByRole("region", { name: en["gate.approval.title"] });
 		await userEvent.click(await within(approval).findByRole("combobox", { name: en["gate.approval.model"] }));
 		await userEvent.click(await screen.findByRole("option", { name: "workbench" }));
+		await chooseVersion(approval);
 		const approve = within(approval).getByRole("button", { name: en["gate.approval.approve"] });
 		await waitFor(() => expect(approve).toBeEnabled());
 		await userEvent.click(approve);
 		await waitFor(() => expect(calls.approve).toHaveLength(1));
-		expect(calls.approve[0]).toMatchObject({ model: "workbench", approves: [W], approvedBy: `${W}projectLead` });
+		expect(calls.approve[0]).toMatchObject({ model: "workbench", approves: [`${W}v1`], approvedBy: `${W}projectLead` });
 		cleanup();
 		renderRelease({
 			query: async (sparql: string) => {
 				if (sparql === APPROVERS_QUERY) return { ...two, rows: [] };
 				if (sparql === APPROVAL_RECORDS_QUERY) return { kind: "select", variables: ["record", "decision"], rows: [], truncated: false };
 				if (sparql === APPROVED_MODELS_QUERY) return approvedModels([]);
-				throw new Error(`unexpected query ${sparql}`);
+				return scopeAnswer(sparql);
 			},
 		});
 		expect(await screen.findByText(en["gate.approval.none"])).toBeInTheDocument();
@@ -1488,6 +1565,7 @@ describe("AisepGatePage on a release approval branch", () => {
 		renderRelease({ gate: async () => gateFail as GateResult });
 		const approval = await screen.findByRole("region", { name: en["gate.approval.title"] });
 		await chooseModel(approval, "procurement");
+		await chooseVersion(approval);
 		await chooseApprover(approval, "评审人");
 		expect(await within(approval).findByText(en["gate.approval.gateFailed"])).toBeInTheDocument();
 		const reject = within(approval).getByRole("button", { name: en["gate.approval.reject"] });
