@@ -8,18 +8,25 @@
 //   node scripts/aisep-dev.mjs refresh
 //   node scripts/aisep-dev.mjs preflight <分支> [--mcp-port N]
 //
-// 服务的代码与 --repo 用一个专用的游离检出（默认 ~/Desktop/AISEP/aisep-serve，跟随 origin/main），
+// 服务的代码与 --repo 用一个专用的游离检出（默认 $AISEP_ROOT/aisep-serve，跟随 origin/main），
 // 从不读写 aisep 主检出的工作区。预检只调用只读工具，脚本里没有任何调用批准工具的代码路径。
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { connect } from "node:net";
-import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-const HOME = homedir();
-const AISEP_ROOT = process.env.AISEP_ROOT ?? join(HOME, "Desktop/AISEP");
+const WORKBENCH_DEFAULT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+/** 脚本所在检出往上，第一个放着 aisep 仓库的目录（检出可能是工作台的 worktree，隔好几层）；一个都没有就用检出的上级目录。 */
+export function inferRoot(checkout) {
+	for (let dir = dirname(checkout); ; dir = dirname(dir)) {
+		// 只看 .git 会把恰好叫 aisep 的工作台 worktree 认成 aisep 仓库。
+		if (existsSync(join(dir, "aisep/.git")) && existsSync(join(dir, "aisep/aisep/server.py"))) return dir;
+		if (dir === dirname(dir)) return dirname(checkout);
+	}
+}
+const AISEP_ROOT = process.env.AISEP_ROOT ?? inferRoot(WORKBENCH_DEFAULT);
 const AISEP_REPO = process.env.AISEP_REPO ?? join(AISEP_ROOT, "aisep");
 const SERVE_DIR = process.env.AISEP_SERVE_DIR ?? join(AISEP_ROOT, "aisep-serve");
 const PYTHON = process.env.AISEP_PYTHON ?? join(AISEP_REPO, ".venv/bin/python");
@@ -38,7 +45,6 @@ const DEFAULT_FETCH_INTERVAL_S = 60;
 // modules/ 与 vendor/ 里有按路径缓存的文件（aisep core.py 的 _SC：aisep-core shapes 的 SHACL-SPARQL 约束；_RT：
 // ArchiMate 关系表），路径不变就不会重读。见 scripts/aisep-dev.md「自动刷新」。
 const SERVE_LOADED_PATHS = ["aisep", "modules", "vendor", "requirements.txt"];
-const WORKBENCH_DEFAULT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 // 与工作台关口页 APPROVERS_QUERY（AisepGatePage.tsx）逐字相同，行数与顺序才和页面下拉一致。改页面时同步改这里。
 const APPROVERS_QUERY = `PREFIX aisep: <https://aisep.example/ont/aisep#>
@@ -196,8 +202,12 @@ export function effectiveContent(repo, commit) {
 
 // ---------------------------------------------------------------- 专用检出
 
+function requireRepo() {
+	if (!existsSync(join(AISEP_REPO, ".git"))) fail(`找不到 aisep 仓库：${AISEP_REPO}（用 AISEP_ROOT 指定它的上级目录）`);
+}
+
 function refreshServeCheckout() {
-	if (!existsSync(join(AISEP_REPO, ".git"))) fail(`找不到 aisep 仓库：${AISEP_REPO}`);
+	requireRepo();
 	console.log(`[refresh] git fetch origin（${AISEP_REPO}，只更新远端跟踪引用，不动主检出工作区）`);
 	try {
 		git(AISEP_REPO, "fetch", "origin");
@@ -566,6 +576,7 @@ async function start(opts) {
 
 async function preflight(branch, opts) {
 	if (!branch) fail("用法：preflight <分支> [--mcp-port N]");
+	requireRepo();
 	const mcpPort = port(opts["mcp-port"], DEFAULT_MCP_PORT, "--mcp-port");
 	let failed = 0;
 	const report = (ok, title, detail = "") => {

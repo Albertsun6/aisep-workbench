@@ -44,7 +44,7 @@ export interface Term {
 	lang?: string;
 }
 export type QueryResult =
-	| { kind: "select"; variables: string[]; rows: Record<string, Term>[]; truncated: boolean }
+	| { kind: "select"; variables: string[]; rows: Record<string, Term>[]; truncated: boolean; source?: Source }
 	| { kind: "ask"; value: boolean }
 	| { kind: "triples"; triples: [Term, Term, Term][]; truncated: boolean };
 export type SelectResult = Extract<QueryResult, { kind: "select" }>;

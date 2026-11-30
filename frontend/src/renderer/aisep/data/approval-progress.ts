@@ -21,6 +21,7 @@ import {
 	type CallOptions,
 	type DiffResult,
 	type Iri,
+	type Sha,
 } from "./client";
 
 export type ApprovalStage = "pending" | "approved" | "pushed" | "merged";
@@ -40,6 +41,8 @@ export interface ApprovalProgress {
 	records: Iri[];
 	/** origin/<branch> exists locally (as of the last fetch). */
 	remoteBranch: boolean;
+	/** The commit the branch pointed at, read with the records above; absent when the answer did not say. */
+	head?: Sha;
 }
 
 export interface ProgressRefs {
@@ -56,12 +59,12 @@ export function progressRefs(branch: string, mainRef: string = DEFAULT_MAIN_REF)
 	return { local, parent: `${local}^`, secondParent: `${local}^2`, remote: `refs/remotes/origin/${branch}`, main: mainRef };
 }
 
-/** record IRI -> decision IRI at one ref; null when the ref does not exist (REF_NOT_FOUND). */
-async function recordsAt(
+/** record IRI -> decision IRI at one ref (and that ref's commit); null when the ref does not exist (REF_NOT_FOUND). */
+async function readRecords(
 	client: AisepModelClient,
 	ref: string,
 	options: CallOptions,
-): Promise<Map<Iri, Iri> | null> {
+): Promise<{ records: Map<Iri, Iri>; commit?: Sha } | null> {
 	let result;
 	try {
 		result = await client.query(APPROVAL_RECORDS_QUERY, { ref, limit: QUERY_LIMIT_MAX }, options);
@@ -73,7 +76,14 @@ async function recordsAt(
 	if (select.truncated) {
 		throw new AisepToolError("RESULT_TRUNCATED", `the server truncated the result at ${select.rows.length} rows`, false);
 	}
-	return new Map(select.rows.map((row) => [row.record.value, row.decision.value]));
+	return {
+		records: new Map(select.rows.map((row) => [row.record.value, row.decision.value])),
+		commit: select.source?.commit ?? undefined,
+	};
+}
+
+async function recordsAt(client: AisepModelClient, ref: string, options: CallOptions): Promise<Map<Iri, Iri> | null> {
+	return (await readRecords(client, ref, options))?.records ?? null;
 }
 
 /** The Approved records added by the tip commit (tip minus its parent). A root tip has no parent: everything is new. */
@@ -99,7 +109,7 @@ export async function approvalProgress(
 ): Promise<ApprovalProgress> {
 	const refs = progressRefs(branch, mainRef);
 	const [tip, parent, secondParent, remote, main] = await Promise.all([
-		recordsAt(client, refs.local, options),
+		readRecords(client, refs.local, options),
 		recordsAt(client, refs.parent, options),
 		recordsAt(client, refs.secondParent, options),
 		recordsAt(client, refs.remote, options),
@@ -107,8 +117,8 @@ export async function approvalProgress(
 	]);
 	if (tip === null) throw new AisepToolError("REF_NOT_FOUND", `refs/heads/${branch} does not exist`, false);
 	if (main === null) throw new AisepToolError("REF_NOT_FOUND", `${mainRef} does not exist`, false);
-	const records = secondParent === null ? tipApprovals(tip, parent) : [];
-	return { stage: stageOf(records, remote, main), records, remoteBranch: remote !== null };
+	const records = secondParent === null ? tipApprovals(tip.records, parent) : [];
+	return { stage: stageOf(records, remote, main), records, remoteBranch: remote !== null, head: tip.commit };
 }
 
 // Repeat approval guard (aisep models/workbench reqApprovalProgress, acNoRepeatSameSelection): which gate and elements
@@ -134,7 +144,7 @@ SELECT ?record ?gate ?element WHERE {
 /** More approval commits than this in a row is not a page reload: refuse rather than read on. */
 export const COVERAGE_WALK_LIMIT = 20;
 
-const AISEP_NS = "https://aisep.example/ont/aisep#";
+export const AISEP_NS = "https://aisep.example/ont/aisep#";
 
 export interface ApprovalCoverage {
 	/** Every record (any decision) the approval commits above the content commit added, newest first. */

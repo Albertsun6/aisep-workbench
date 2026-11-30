@@ -479,6 +479,89 @@ describe("AisepGatePage", () => {
 		await waitFor(() => expect(calls.approve).toHaveLength(1));
 	});
 
+	it("turns both buttons off once the branch went on and pins the new head only when asked to refresh", async () => {
+		const NEXT = "f".repeat(40);
+		let tip = head;
+		const made = gateClient({ diff: async () => ({ ...diff, head: { ...diff.head, commit: tip } }) as DiffResult });
+		const query = made.client.query.bind(made.client);
+		made.client.query = async (sparql, target, options) => {
+			const answer = (await query(sparql, target, options)) as SelectResult;
+			return { ...answer, source: { repo: "/r", ref: target?.ref ?? null, commit: target?.ref === `refs/heads/${BRANCH}` ? tip : null } };
+		};
+		renderGate(made.client);
+		const { approval, approve, reject } = await readyApproval();
+		await waitFor(() => expect(approve).toBeEnabled());
+		expect(within(approval).queryByRole("alert")).toBeNull();
+
+		tip = NEXT;
+		// The progress query is the one that polls; its button runs the same read at once.
+		await userEvent.click(screen.getByRole("button", { name: en["gate.progress.refresh"] }));
+		expect(await within(approval).findByRole("alert")).toHaveTextContent(
+			en["gate.approval.headMoved"].replace("{{tip}}", NEXT.slice(0, 7)).replace("{{head}}", head.slice(0, 7)),
+		);
+		expect(approve).toBeDisabled();
+		expect(reject).toBeDisabled();
+		expect(screen.getByText(new RegExp(`Head ${head.slice(0, 7)}`))).toBeInTheDocument();
+
+		await userEvent.click(within(approval).getByRole("button", { name: en["gate.approval.refreshPage"] }));
+		expect(await screen.findByText(new RegExp(`Head ${NEXT.slice(0, 7)}`))).toBeInTheDocument();
+		const again = await readyApproval();
+		expect(within(again.approval).queryByRole("alert")).toBeNull();
+		await waitFor(() => expect(again.approve).toBeEnabled());
+		expect(made.calls.approve).toHaveLength(0);
+	});
+
+	it("does not call the user's own approval a new commit to refresh for", async () => {
+		const made = gateClient();
+		const query = made.client.query.bind(made.client);
+		made.client.query = async (sparql, target, options) => {
+			const answer = (await query(sparql, target, options)) as SelectResult;
+			const commit = made.calls.approve.length > 0 ? (gateApproval as ApprovalResult).commit : head;
+			return { ...answer, source: { repo: "/r", ref: target?.ref ?? null, commit: target?.ref === `refs/heads/${BRANCH}` ? commit : null } };
+		};
+		renderGate(made.client);
+		const { approval, approve } = await readyApproval();
+		await waitFor(() => expect(approve).toBeEnabled());
+		await userEvent.click(approve);
+		expect(await within(approval).findByText(/^Recorded /)).toBeInTheDocument();
+		await within(screen.getByRole("region", { name: en["gate.progress.title"] })).findByText(
+			en["gate.progress.current"].replace("{{stage}}", en["gate.progress.stage.approved"]),
+		);
+		expect(within(approval).queryByRole("alert")).toBeNull();
+		expect(approve).toBeDisabled();
+	});
+
+	it("says the approvers could not be read instead of only keeping the buttons off", async () => {
+		const made = gateClient();
+		const query = made.client.query.bind(made.client);
+		made.client.query = async (sparql, target, options) => {
+			if (sparql === APPROVERS_QUERY) throw new AisepToolError("QUERY_FAILED", "boom", false);
+			return query(sparql, target, options);
+		};
+		renderGate(made.client);
+		const approval = await screen.findByRole("region", { name: en["gate.approval.title"] });
+		expect(await within(approval).findByRole("alert")).toHaveTextContent(en["gate.approval.approversFailed"].split("{{")[0]);
+		expect(within(approval).getByRole("button", { name: en["gate.approval.reject"] })).toBeDisabled();
+	});
+
+	it("scrolls to the approval from the top of the page, leaving the route alone", async () => {
+		const scrolled: Element[] = [];
+		const original = Element.prototype.scrollIntoView;
+		Element.prototype.scrollIntoView = function () {
+			scrolled.push(this);
+		};
+		try {
+			renderGate(gateClient().client);
+			const approval = await screen.findByRole("region", { name: en["gate.approval.title"] });
+			const hash = window.location.hash;
+			await userEvent.click(screen.getByRole("button", { name: en["gate.toApproval"] }));
+			expect(scrolled).toEqual([approval.parentElement]);
+			expect(window.location.hash).toBe(hash);
+		} finally {
+			Element.prototype.scrollIntoView = original;
+		}
+	});
+
 	it("holds both buttons while the approval progress is still being read", async () => {
 		let release: () => void = () => {};
 		const read = new Promise<void>((done) => (release = done));
@@ -819,6 +902,7 @@ describe("repeat approval guard: same selection", () => {
 		);
 		renderGate(client);
 		const { approval, approve } = await readyApproval();
+		await chooseGate(approval, en["gate.gates.GateArchitecture"]);
 		expect(await within(approval).findByText(en["gate.approval.alreadyCovered"].replace("{{records}}", ARCH_RECORD.slice(M.length)))).toBeInTheDocument();
 		await userEvent.click(within(approval).getByRole("checkbox", { name: en["gate.approval.confirmRepeat"] }));
 		expect(approve).toBeDisabled();
@@ -1193,6 +1277,8 @@ describe("AisepGatePage on a branch that changes a model Approved on main", () =
 		const whole = await within(approval).findByRole("checkbox", { name: en["gate.approval.wholeModel"].replace("{{model}}", "procurement") });
 		expect(whole).toBeChecked();
 		expect(calls.query).toContainEqual([APPROVED_MODELS_QUERY, { ref: diff.base.mainRef ?? "refs/remotes/origin/main" }]);
+		// Every gate has the whole model ticked: the form starts at the first, the elements' own gate is the architecture one.
+		await chooseGate(approval, en["gate.gates.GateArchitecture"]);
 		await chooseApprover(approval, "评审人");
 		const approve = within(approval).getByRole("button", { name: en["gate.approval.approve"] });
 		await waitFor(() => expect(approve).toBeEnabled());
@@ -1205,7 +1291,9 @@ describe("AisepGatePage on a branch that changes a model Approved on main", () =
 		const { client, calls } = approvedOnMainClient([M]);
 		renderGate(client);
 		const approval = await screen.findByRole("region", { name: en["gate.approval.title"] });
-		await userEvent.click(await within(approval).findByRole("checkbox", { name: en["gate.approval.wholeModel"].replace("{{model}}", "procurement") }));
+		await within(approval).findByRole("checkbox", { name: en["gate.approval.wholeModel"].replace("{{model}}", "procurement") });
+		await chooseGate(approval, en["gate.gates.GateArchitecture"]);
+		await userEvent.click(within(approval).getByRole("checkbox", { name: en["gate.approval.wholeModel"].replace("{{model}}", "procurement") }));
 		await chooseApprover(approval, "评审人");
 		const approve = within(approval).getByRole("button", { name: en["gate.approval.approve"] });
 		await waitFor(() => expect(approve).toBeEnabled());

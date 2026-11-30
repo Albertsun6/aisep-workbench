@@ -131,6 +131,31 @@ export function AisepWorkbenchPage({
 						<p className="text-xs text-muted-foreground">{t("page.fixtureNotice")}</p>
 					) : null}
 					<ElementSection
+						titleKey="section.gates.title"
+						items={pendingItems}
+						truncated={pending.data?.truncated}
+						meta={(item) => {
+							const onBranches = approvedBranches.get(item.iri);
+							if (onBranches) return t("section.gates.approvedOnBranch", { branch: list(onBranches) });
+							if (!homes.data) return null;
+							return t(PENDING_AT[homes.data.get(item.iri) ?? "none"]);
+						}}
+						isLoading={pending.isLoading}
+						isError={pending.isError}
+					>
+						{homes.isError ? (
+							<p role="note" className="text-caption text-warning">
+								<AisepErrorText k="section.gates.homesUnknown" error={homes.error} />
+							</p>
+						) : null}
+						<GateBranches client={client} gateLinks={!(client instanceof FixtureClient)} />
+						{unknownBranches.length ? (
+							<p role="alert" className="text-caption text-warning">
+								{t("section.gates.branchMarksUnknown", { branches: list(unknownBranches) })}
+							</p>
+						) : null}
+					</ElementSection>
+					<ElementSection
 						titleKey="section.architecture.title"
 						items={elements.data?.elements}
 						truncated={elements.data?.truncated}
@@ -162,31 +187,6 @@ export function AisepWorkbenchPage({
 									</li>
 								))}
 							</ul>
-						) : null}
-					</ElementSection>
-					<ElementSection
-						titleKey="section.gates.title"
-						items={pendingItems}
-						truncated={pending.data?.truncated}
-						meta={(item) => {
-							const onBranches = approvedBranches.get(item.iri);
-							if (onBranches) return t("section.gates.approvedOnBranch", { branch: list(onBranches) });
-							if (!homes.data) return null;
-							return t(PENDING_AT[homes.data.get(item.iri) ?? "none"]);
-						}}
-						isLoading={pending.isLoading}
-						isError={pending.isError}
-					>
-						{homes.isError ? (
-							<p role="note" className="text-caption text-warning">
-								<AisepErrorText k="section.gates.homesUnknown" error={homes.error} />
-							</p>
-						) : null}
-						<GateBranches client={client} gateLinks={!(client instanceof FixtureClient)} />
-						{unknownBranches.length ? (
-							<p role="alert" className="text-caption text-warning">
-								{t("section.gates.branchMarksUnknown", { branches: list(unknownBranches) })}
-							</p>
 						) : null}
 					</ElementSection>
 					<AiActivitySection source={sessions} client={client} gateLinks={!(client instanceof FixtureClient)} />

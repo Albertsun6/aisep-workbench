@@ -9,7 +9,7 @@ import { Store as OxStore } from "oxigraph";
 import { afterEach, describe, expect, it } from "vitest";
 import { APPROVED_MODELS_QUERY, APPROVERS_QUERY, AisepGatePage, NOT_APPROVABLE_QUERY } from "./AisepGatePage";
 import { AisepWorkbenchPage } from "./AisepWorkbenchPage";
-import { APPROVAL_RECORDS_QUERY } from "./data/approval-progress";
+import { AISEP_NS, APPROVAL_COVERAGE_QUERY, APPROVAL_RECORDS_QUERY } from "./data/approval-progress";
 import {
 	APPROVED_QUERY,
 	AisepToolError,
@@ -216,8 +216,74 @@ describe("a content gate preselects its own elements", () => {
 		const { region } = await openForm("content");
 		await userEvent.click(within(region).getByRole("checkbox", { name: "样例测试用例" }));
 		expect(ticked(region)).toContain("tcSample");
-		await pickGate(region, "GateRequirements");
-		expect(ticked(region)).toEqual(["acSample", "goalSample", "reqSample"]);
+		await pickGate(region, "GateArchitecture");
+		expect(ticked(region)).toEqual(["appSample", "auditTrail", "wpSample"]);
+	});
+
+	describe("the gate the form starts at", () => {
+		const { diff } = scenarios.content;
+		const head = diff.head.kind === "ref" ? diff.head.commit : "";
+		const OF: Partial<Record<GateId, string[]>> = {
+			GateRequirements: ["acSample", "goalSample", "reqSample"],
+			GateArchitecture: ["appSample", "auditTrail", "wpSample"],
+			GateDesign: ["auditTrail"],
+			GateMerge: ["codeSample", "tcSample"],
+		};
+		/** The page on "content" when its head is the last of these approval commits (oldest first), the content below. */
+		async function openAfter(approved: GateId[], override?: Override) {
+			const { client, sent } = replay("content", override);
+			const { query } = client;
+			const record = (n: number) => iri(`${P}approval-${n}`);
+			const select = (rows: unknown[]) => ({ kind: "select", variables: [], rows, truncated: false }) as unknown as QueryResult;
+			client.query = async (sparql, target, options) => {
+				if (sparql === APPROVAL_COVERAGE_QUERY) {
+					return select(
+						approved.flatMap((gate, n) =>
+							(OF[gate] ?? []).map((name) => ({ record: record(n), gate: iri(AISEP_NS + gate), element: iri(P + name) })),
+						),
+					);
+				}
+				const back = target?.ref?.startsWith(`${head}~`) ? target.ref.slice(head.length + 1) : undefined;
+				if (sparql !== APPROVAL_RECORDS_QUERY || back === undefined) return query(sparql, target, options);
+				if (back.includes("^") || Number(back) > approved.length) throw new AisepToolError("REF_NOT_FOUND", back, false);
+				const decision = iri(`${AISEP_NS}DecisionApproved`);
+				return select(approved.slice(0, approved.length - Number(back)).map((_, n) => ({ record: record(n), decision })));
+			};
+			client.diff = async (input) => {
+				if (input.base === undefined) return diff;
+				const zero = { added: 0, modified: 0, removed: 0 };
+				return { ...diff, counts: { element: zero, relationship: zero, view: zero, governance: { ...zero, added: 1 }, schema: zero, other: zero } };
+			};
+			page(<AisepGatePage branch={scenarios.content.branch} client={client} />);
+			const region = await screen.findByRole("region", { name: en["gate.approval.title"] });
+			const gate = await within(region).findByRole("combobox", { name: en["gate.approval.gate"] });
+			return { region, gate, sent };
+		}
+
+		it.each([
+			["the first with something to approve", [], "GateRequirements"],
+			["the next one once that is approved", ["GateRequirements"], "GateArchitecture"],
+			["not the newest approval's next: an earlier one left out comes first", ["GateArchitecture"], "GateRequirements"],
+			["the last used once all are approved", ["GateRequirements", "GateMerge", "GateArchitecture", "GateDesign"], "GateDesign"],
+		] as const)("is %s, again after a reload", async (_, approved, want) => {
+			for (let visit = 0; visit < 2; visit++) {
+				const { region, gate } = await openAfter([...approved]);
+				await waitFor(() => expect(gate).toHaveTextContent(en[`gate.gates.${want}`]));
+				expect(ticked(region)).toEqual(OF[want]);
+				cleanup();
+			}
+		});
+
+		it("is none when no gate has anything to approve: nothing is ticked or offered and the buttons stay off", async () => {
+			// Elements of no known kind have no gate of their own.
+			const { region, gate } = await openAfter([], (name, answer) =>
+				name === "GATE_SCOPE_QUERY" || name === "APPROVED_QUERY" ? withRows(answer, []) : answer,
+			);
+			await waitFor(() => expect(gate).toHaveTextContent(en["gate.approval.gatePlaceholder"]));
+			expect(offered(region)).toEqual([]);
+			await pickApprover(region);
+			await expectNoDecision(region);
+		});
 	});
 
 	it("says so when the gate has nothing to approve", async () => {

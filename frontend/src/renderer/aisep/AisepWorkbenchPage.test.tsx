@@ -528,7 +528,7 @@ describe("AisepWorkbenchPage status regions (WCAG 4.1.3)", () => {
 		const live = [...document.querySelectorAll('[role="status"]')];
 		expect(live.map((node) => node.textContent)).toEqual(Array(4).fill(en["section.loading"]));
 		await vi.waitFor(() =>
-			expect(live.map((node) => node.textContent)).toEqual(["Total: 26", "", "Total: 24", en["section.aiActivity.empty"]]),
+			expect(live.map((node) => node.textContent)).toEqual(["", "Total: 24", "Total: 26", en["section.aiActivity.empty"]]),
 		);
 		expect([...document.querySelectorAll('[role="status"]')]).toEqual(live);
 	});

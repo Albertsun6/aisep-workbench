@@ -4,7 +4,7 @@
 
 ## 前提
 
-- aisep 仓库在 `~/Desktop/AISEP/aisep`，解释器 `~/Desktop/AISEP/aisep/.venv/bin/python`。
+- aisep 仓库在 `$AISEP_ROOT/aisep`，解释器 `$AISEP_ROOT/aisep/.venv/bin/python`（`AISEP_ROOT` 默认自动推断，见下面「环境变量」）。
 - 要启动的工作台检出装过前端依赖。没装时脚本会拒绝启动，并打印这条命令：
 
   ```bash
@@ -25,7 +25,7 @@ node scripts/aisep-dev.mjs refresh
 | | 预览模式（默认） | 批准模式（`--approve`） |
 |---|---|---|
 | 谁启动 | 任何会话都可以 | 由会话启动，**批准按钮只由 Albert 本人点** |
-| allow-root | 只有专用检出 `~/Desktop/AISEP/aisep-serve` | 再加整个 `~/Desktop/AISEP/aisep` |
+| allow-root | 只有专用检出 `$AISEP_ROOT/aisep-serve` | 再加整个 `$AISEP_ROOT/aisep` |
 | 能看的 | 首页、关口页（模型差异、gate、批准人下拉） | 同左 |
 | 能批准吗 | 不能，前提是专用检出里面没有别的 git 检出。起作用的是 allow-root 只含专用检出：各会话的分支 worktree 都在它外面，批准工具报 `PATH_OUTSIDE_ROOT`（专用检出是游离 HEAD 只是附带的，它自己没有分支可批）。启动时如果发现专用检出里面有别的 git 检出（worktree 或独立 clone），直接拒绝启动 | 能，批准写进分支所在的 worktree |
 | 用多久 | 随意 | 只开批准那一步，批准完立即停止 |
@@ -48,7 +48,7 @@ node scripts/aisep-dev.mjs refresh
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `AISEP_ROOT` | `~/Desktop/AISEP` | 下面三项的默认值都从它推出 |
+| `AISEP_ROOT` | 从脚本所在的检出往上，第一个放着 aisep 仓库（有 `aisep/.git` 和 `aisep/aisep/server.py`）的目录 | 下面三项的默认值都从它推出。推断不到时用检出的上级目录，命令会用一句话说找不到 aisep 仓库 |
 | `AISEP_REPO` | `$AISEP_ROOT/aisep` | aisep 仓库，也是批准模式多加的那个 allow-root |
 | `AISEP_SERVE_DIR` | `$AISEP_ROOT/aisep-serve` | 专用检出 |
 | `AISEP_PYTHON` | `$AISEP_REPO/.venv/bin/python` | 解释器 |
@@ -62,9 +62,9 @@ node scripts/aisep-dev.mjs refresh
 
    ```text
    python -m aisep.server --transport http --profile workbench --port <mcp-port>
-     --repo ~/Desktop/AISEP/aisep-serve
-     --allow-root ~/Desktop/AISEP/aisep-serve
-     [--allow-root ~/Desktop/AISEP/aisep]   # 只在 --approve 时
+     --repo $AISEP_ROOT/aisep-serve
+     --allow-root $AISEP_ROOT/aisep-serve
+     [--allow-root $AISEP_ROOT/aisep]   # 只在 --approve 时
      --allow-origin http://localhost:<web-port> --allow-origin http://127.0.0.1:<web-port>
    ```
 
@@ -81,14 +81,14 @@ node scripts/aisep-dev.mjs refresh
 
 ### 专用检出
 
-服务的代码和 `--repo` 都用 `~/Desktop/AISEP/aisep-serve`：这是 aisep 仓库登记的一个 worktree，游离检出 `origin/main`。
+服务的代码和 `--repo` 都用 `$AISEP_ROOT/aisep-serve`：这是 aisep 仓库登记的一个 worktree，游离检出 `origin/main`。
 
 - 第一次 `start` 或 `refresh` 时用 `git worktree add --detach` 新建。
 - 之后每次 `start` 和 `refresh` 都会先 `git fetch origin`，再 `git checkout --detach origin/main`。
 - 检出里有任何未提交改动、检出了分支、或者目录不是 aisep 仓库的 worktree，都拒绝移动。
-- 不读写主检出 `~/Desktop/AISEP/aisep` 的工作区。`git fetch` 只更新共享的远端跟踪引用。
+- 不读写主检出 `$AISEP_ROOT/aisep` 的工作区。`git fetch` 只更新共享的远端跟踪引用。
 
-`--repo` 也必须在 allow-root 之内（aisep `gitio.locate_repo`），所以专用检出本身总是 allow-root。批准模式另加的 `~/Desktop/AISEP/aisep` 覆盖各会话放在 `aisep/.claude/worktrees` 和 `aisep/aisep/.claude/worktrees` 下的分支 worktree。
+`--repo` 也必须在 allow-root 之内（aisep `gitio.locate_repo`），所以专用检出本身总是 allow-root。批准模式另加的 `$AISEP_ROOT/aisep` 覆盖各会话放在 `aisep/.claude/worktrees` 和 `aisep/aisep/.claude/worktrees` 下的分支 worktree。
 
 ### 自动刷新
 
@@ -187,7 +187,7 @@ node scripts/aisep-dev.mjs refresh
 
 ## 已知风险
 
-- **批准模式下，批准工具对本机不带 Origin 的进程开放。** `workbench` 画像包含 `governance_record_approval`。服务只校验浏览器请求的 Origin，不带 Origin 的请求（curl、本机任意脚本或 agent）直接放行（aisep `server.py` 的 `OriginGate`）。批准模式的 allow-root 覆盖整个 `~/Desktop/AISEP/aisep`，所以批准模式运行期间，本机任何进程都能以任意 Stakeholder 的名义，给任一会话的分支写批准记录。缓解：默认是预览模式；批准模式由会话在批准那一步启动，批准按钮只由 Albert 本人点，批准完立即停止；会话不得调用批准工具。
+- **批准模式下，批准工具对本机不带 Origin 的进程开放。** `workbench` 画像包含 `governance_record_approval`。服务只校验浏览器请求的 Origin，不带 Origin 的请求（curl、本机任意脚本或 agent）直接放行（aisep `server.py` 的 `OriginGate`）。批准模式的 allow-root 覆盖整个 `$AISEP_ROOT/aisep`，所以批准模式运行期间，本机任何进程都能以任意 Stakeholder 的名义，给任一会话的分支写批准记录。缓解：默认是预览模式；批准模式由会话在批准那一步启动，批准按钮只由 Albert 本人点，批准完立即停止；会话不得调用批准工具。
 - 预览模式的 allow-root 是专用检出本身。服务运行期间有人在 `aisep-serve` 里面再建一个分支 worktree 或放一个独立 clone（服务端只要求仓库在 allow-root 下），上面的分支在预览模式下也能被批准；启动时的检查只覆盖启动那一刻。启动检查本身也有盲区：只下探 4 层（`.claude/worktrees/<名>` 是 3 层，嵌套克隆里的 `aisep/.claude/worktrees/<名>` 是 4 层），不进入 `node_modules`、`.venv`、`__pycache__` 和 `.git`，所以放在这些目录里或深于 4 层的检出查不出来，启动照常放行。由此推断（读代码得出，未实测）：预览模式下服务端仍可能批准藏在跳过目录里或深层的 worktree 上的分支，因为服务端只看仓库在不在 allow-root 下，不看这份扫描；真要堵住得改 aisep 服务端的 allow-root 判定。不要在专用检出里面放任何 git 检出。
 - `--approve` 只是一个开关，没有二次确认。脚本拦不住会话自己加 `--approve`（交互确认也能被管道喂过去），靠的是规则：批准按钮只由 Albert 本人点，会话不得调用批准工具。
 - 预览模式下批准工具同样列在 `tools/list` 里，关口页的批准表单也照常显示，点了会被服务拒绝：分支 worktree 不在 allow-root 内，`gitio.locate_worktree` 报 `PATH_OUTSIDE_ROOT`（读代码得出，没有实际点过批准）。
