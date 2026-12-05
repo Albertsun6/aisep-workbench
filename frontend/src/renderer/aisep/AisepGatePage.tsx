@@ -1,7 +1,7 @@
 // Gate page (aisep docs/mcp-interface.md §8 step 5, §2 "关口页"): the branch's committed model changes against the
 // main branch, the gate check on that same commit, and the one write the workbench does: record an approval.
 import { useMutation, useMutationState, useQuery, useQueryClient, type MutationState } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { Fragment, useId, useRef, useState } from "react";
 import { AlertTriangle, Workflow } from "@/components/app-icons";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -840,10 +840,13 @@ function ApprovalSection({
 								</CheckRow>
 							) : null}
 							{atGate.preselected.map((item) => (
-								<CheckRow key={item.iri} iri={item.iri} checked={isChecked(item.iri)} onFlip={flip}>
-									{item.label ?? localName(item.iri)}
-									{atGate.reapprove.has(item.iri) ? <span className="text-warning">{t("gate.approval.reapprove")}</span> : null}
-								</CheckRow>
+								<Fragment key={item.iri}>
+									<CheckRow iri={item.iri} checked={isChecked(item.iri)} onFlip={flip}>
+										{item.label ?? localName(item.iri)}
+										{atGate.reapprove.has(item.iri) ? <span className="text-warning">{t("gate.approval.reapprove")}</span> : null}
+									</CheckRow>
+									{atGate.reapprove.has(item.iri) ? <ElaborationNote spec={item} items={diff.items ?? []} /> : null}
+								</Fragment>
 							))}
 							{preselected.size === 0 ? <p className="text-muted-foreground">{t("gate.approval.gateNone", { gate: t(GATE_TEXT[gate]) })}</p> : null}
 						</fieldset>
@@ -852,10 +855,13 @@ function ApprovalSection({
 						<fieldset className="flex flex-col gap-1 text-xs">
 							<legend className="mb-1 text-muted-foreground">{t("gate.approval.others")}</legend>
 							{atGate.others.map((item) => (
-								<CheckRow key={item.iri} iri={item.iri} checked={isChecked(item.iri)} onFlip={flip}>
-									{item.label ?? localName(item.iri)}
-									{atGate.reapprove.has(item.iri) ? <span className="text-warning">{t("gate.approval.reapprove")}</span> : null}
-								</CheckRow>
+								<Fragment key={item.iri}>
+									<CheckRow iri={item.iri} checked={isChecked(item.iri)} onFlip={flip}>
+										{item.label ?? localName(item.iri)}
+										{atGate.reapprove.has(item.iri) ? <span className="text-warning">{t("gate.approval.reapprove")}</span> : null}
+									</CheckRow>
+									{atGate.reapprove.has(item.iri) ? <ElaborationNote spec={item} items={diff.items ?? []} /> : null}
+								</Fragment>
 							))}
 						</fieldset>
 					) : null}
@@ -944,6 +950,48 @@ const VERSION_STATE = {
 	Approved: { key: "gate.approval.version.Approved", className: "text-success" },
 	Rejected: { key: "gate.approval.version.Rejected", className: "text-warning" },
 } as const satisfies Record<string, { key: AisepMessageKey; className: string }>;
+
+const ELABORATION = `${AISEP_NS}Elaboration`;
+const ARCH_NS = "https://meta.linked.archi/core#";
+/** What moves an elaboration (aisep #259 folds only its source and target into its specification), not a new name. */
+const ELABORATION_MOVES: ReadonlySet<Iri> = new Set([`${ARCH_NS}source`, `${ARCH_NS}target`, "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"]);
+const ELABORATION_CHANGE = {
+	added: "gate.approval.elaboration.added",
+	removed: "gate.approval.elaboration.removed",
+	modified: "gate.approval.elaboration.modified",
+} as const satisfies Record<Change, AisepMessageKey>;
+
+/**
+ * Why a specification approved on main must be approved again when its elaborations changed (aisep #259: an
+ * aisep:Elaboration added, removed, re-sourced or moved away changes the specification it targets). Lists the
+ * elaborations in the diff that point at it now (a removed one: as on the base); one moved away points elsewhere, and an
+ * elaboration of a model's own subclass is not recognised here: then only that it changed is said.
+ */
+function ElaborationNote({ spec, items }: { spec: DiffItem; items: readonly DiffItem[] }) {
+	const t = useAisepT();
+	const list = useAisepList();
+	if (!spec.changedPredicates?.includes(ELABORATION)) return null;
+	const changes = items.filter(
+		(item) =>
+			item.kind === "relationship" &&
+			item.target?.iri === spec.iri &&
+			item.types.includes(ELABORATION) &&
+			(item.change !== "modified" || (item.changedPredicates ?? []).some((p) => ELABORATION_MOVES.has(p))),
+	);
+	return (
+		<p className="pl-6 text-warning">
+			{changes.length
+				? t("gate.approval.elaboration.changed", {
+						items: list(
+							changes.map((item) =>
+								t(ELABORATION_CHANGE[item.change], { source: item.source?.label ?? localName(item.source?.iri ?? item.iri) }),
+							),
+						),
+					})
+				: t("gate.approval.elaboration.unknown")}
+		</p>
+	);
+}
 
 function CheckRow({ iri, checked, onFlip, children }: { iri: Iri; checked: boolean; onFlip: (iri: Iri) => void; children: React.ReactNode }) {
 	return (

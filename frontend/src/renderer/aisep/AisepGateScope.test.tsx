@@ -611,3 +611,138 @@ describe("the pending gates on the home page", () => {
 		expect(row(region, "goalSample")).not.toHaveTextContent(en["section.gates.at.GateRequirements"]);
 	});
 });
+
+// aisep #259: an elaboration added, removed, re-sourced or moved away makes its specification "modified" with
+// aisep:Elaboration in changedPredicates. The items below have the shape model_diff (aisep 13a0b20, detail=items) gave
+// on a throwaway repository: a removed elaboration keeps its base endpoints, a modified one its head endpoints, and a
+// relationship has no label. auditTrail stands in for the specification: it is the element main approved here (the
+// page does not look at the specification's type).
+describe("a specification to approve again because its elaborations changed", () => {
+	const ELAB = `${AISEP_NS}Elaboration`;
+	const ARCH = "https://meta.linked.archi/core#";
+	const SPEC = `${P}auditTrail`;
+	const { diff } = scenarios.content;
+	const elaboration = (
+		local: string,
+		change: DiffItem["change"],
+		source: { iri: string; label?: string | null },
+		more: Partial<DiffItem> = {},
+	): DiffItem =>
+		({
+			iri: `${P}${local}`,
+			kind: "relationship",
+			change,
+			types: [ELAB],
+			label: null,
+			files: { base: [], head: [] },
+			source,
+			target: { iri: SPEC, label: "审计轨迹（改名）" },
+			...more,
+		}) as unknown as DiffItem;
+	const REQ_A = { iri: `${P}reqA`, label: "需求甲" };
+	const REQ_B = { iri: `${P}reqB`, label: "需求乙" };
+	/** The content branch, with the specification's changed predicates and extra relationships as given. */
+	async function openWith(specPredicates: string[], extra: DiffItem[], gate?: GateId) {
+		const { client } = replay("content");
+		const items = (diff.items ?? []).map((item) => (item.iri === SPEC ? { ...item, changedPredicates: specPredicates } : item));
+		client.diff = async () => ({ ...diff, items: [...items, ...extra] });
+		page(<AisepGatePage branch={scenarios.content.branch} client={client} />);
+		const region = await screen.findByRole("region", { name: en["gate.approval.title"] });
+		await within(region).findByRole("button", { name: en["gate.approval.approve"] });
+		if (gate) await pickGate(region, gate);
+		return region;
+	}
+	/** The line right under an element's checkbox row, if there is one. */
+	const noteOf = (region: HTMLElement, iri: string) => {
+		const next = region.querySelector(`label[title="${iri}"]`)?.nextElementSibling;
+		return next?.tagName === "P" ? next : null;
+	};
+	const one = (key: "added" | "removed" | "modified", source: string) =>
+		text("gate.approval.elaboration.changed", { items: text(`gate.approval.elaboration.${key}`, { source }) });
+
+	it("names the new source of a re-sourced elaboration (modified, head endpoints)", async () => {
+		const region = await openWith([ELAB], [elaboration("elab1", "modified", REQ_B, { changedPredicates: [`${ARCH}source`] })]);
+		expect(noteOf(region, SPEC)).toHaveTextContent(one("modified", "需求乙"));
+	});
+
+	it("names a second elaboration that was added, by the local name when its source has no label", async () => {
+		const region = await openWith([ELAB], [elaboration("elab2", "added", { iri: `${P}reqB`, label: null })]);
+		expect(noteOf(region, SPEC)).toHaveTextContent(one("added", "reqB"));
+	});
+
+	it("names the source of a removed elaboration (base endpoints)", async () => {
+		const region = await openWith([ELAB], [elaboration("elab1", "removed", REQ_A)]);
+		expect(noteOf(region, SPEC)).toHaveTextContent(one("removed", "需求甲"));
+	});
+
+	it("lists every elaboration that changed, the way the app's language writes a list", async () => {
+		const region = await openWith([ELAB], [elaboration("elab1", "removed", REQ_A), elaboration("elab2", "added", REQ_B)]);
+		const items = new Intl.ListFormat("en").format([
+			text("gate.approval.elaboration.removed", { source: "需求甲" }),
+			text("gate.approval.elaboration.added", { source: "需求乙" }),
+		]);
+		expect(noteOf(region, SPEC)).toHaveTextContent(text("gate.approval.elaboration.changed", { items }));
+	});
+
+	it("names an elaboration moved onto it from another specification", async () => {
+		const region = await openWith([ELAB], [elaboration("elab1", "modified", REQ_A, { changedPredicates: [`${ARCH}target`] })]);
+		expect(noteOf(region, SPEC)).toHaveTextContent(one("modified", "需求甲"));
+	});
+
+	it("says only that it changed when the elaboration moved away (its target is elsewhere now)", async () => {
+		const moved = elaboration("elab1", "modified", REQ_A, {
+			changedPredicates: [`${ARCH}target`],
+			target: { iri: `${P}specY`, label: "规格Y" },
+		});
+		const region = await openWith([ELAB], [moved]);
+		expect(noteOf(region, SPEC)).toHaveTextContent(en["gate.approval.elaboration.unknown"]);
+	});
+
+	it("leaves out an elaboration from this specification to another one (it is the source, not the target)", async () => {
+		const outgoing = elaboration("elab3", "added", { iri: SPEC, label: "审计轨迹（改名）" }, { target: { iri: `${P}specY`, label: "规格Y" } });
+		const region = await openWith([ELAB], [outgoing, elaboration("elab2", "added", REQ_B)]);
+		expect(noteOf(region, SPEC)?.textContent).toBe(one("added", "需求乙"));
+	});
+
+	it("leaves out a relationship of another type and an elaboration that was only renamed", async () => {
+		const association = elaboration("assoc1", "added", REQ_A, { types: ["https://meta.linked.archi/archimate4/onto#Association"] });
+		const renamed = elaboration("elab1", "modified", REQ_A, { changedPredicates: ["http://www.w3.org/2004/02/skos/core#prefLabel"] });
+		const region = await openWith([ELAB], [association, renamed, elaboration("elab2", "added", REQ_B)]);
+		expect(noteOf(region, SPEC)).toHaveTextContent(one("added", "需求乙"));
+		expect(noteOf(region, SPEC)).not.toHaveTextContent("需求甲");
+	});
+
+	it("names an elaboration whose type changed (it may have become one)", async () => {
+		const region = await openWith([ELAB], [elaboration("elab1", "modified", REQ_A, { changedPredicates: ["http://www.w3.org/1999/02/22-rdf-syntax-ns#type"] })]);
+		expect(noteOf(region, SPEC)).toHaveTextContent(one("modified", "需求甲"));
+	});
+
+	it.each(["GateArchitecture", "GateDesign", "GateRequirements"] as const)(
+		"shows the line wherever the specification is offered (%s)",
+		async (gate) => {
+			const region = await openWith([ELAB], [elaboration("elab1", "removed", REQ_A)], gate);
+			expect(noteOf(region, SPEC)).toHaveTextContent(one("removed", "需求甲"));
+		},
+	);
+
+	it("adds nothing when the specification changed in other ways only", async () => {
+		const region = await openWith(["http://www.w3.org/2004/02/skos/core#prefLabel"], [elaboration("elab1", "removed", REQ_A)]);
+		expect(region.querySelector(`label[title="${SPEC}"]`)).toHaveTextContent(en["gate.approval.reapprove"]);
+		expect(noteOf(region, SPEC)).toBeNull();
+	});
+
+	it.each(["GateArchitecture", "GateRequirements"] as const)("adds nothing to an element main did not approve (%s)", async (gate) => {
+		const APP = `${P}appSample`;
+		const { client } = replay("content");
+		const items = (diff.items ?? []).map((item) =>
+			item.iri === APP ? { ...item, change: "modified" as const, changedPredicates: [ELAB] } : item,
+		);
+		client.diff = async () => ({ ...diff, items: [...items, elaboration("elab1", "removed", REQ_A, { target: { iri: APP } })] });
+		page(<AisepGatePage branch={scenarios.content.branch} client={client} />);
+		const region = await screen.findByRole("region", { name: en["gate.approval.title"] });
+		await within(region).findByRole("button", { name: en["gate.approval.approve"] });
+		await pickGate(region, gate);
+		expect(region.querySelector(`label[title="${APP}"]`)).not.toHaveTextContent(en["gate.approval.reapprove"]);
+		expect(noteOf(region, APP)).toBeNull();
+	});
+});
