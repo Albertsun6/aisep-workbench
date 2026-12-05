@@ -103,7 +103,7 @@
 	"gate.approval.elaboration.added": "{{source}} → this specification (added)",
 	"gate.approval.elaboration.removed": "{{source}} → this specification (removed)",
 	"gate.approval.elaboration.modified": "{{source}} → this specification (changed)",
-	"gate.approval.elaboration.unknown": "The requirement it elaborates changed (an elaboration was added, removed or moved away)",
+	"gate.approval.elaboration.unknown": "Which requirement it elaborates changed (an elaboration was added, removed or moved away)",
 	"gate.approval.versionsElsewhere": "Release versions are approved at the release gate, not here: {{items}}.",
 	"gate.approval.versionsChanged": "Approved release versions were changed here: {{items}}. The merge check refuses this and no gate approves it again. Undo the change and register a new version.",
 	"gate.approval.facts": "Facts recorded after approval (test results, feedback) need no approval and never ask for a new one: {{items}}.",

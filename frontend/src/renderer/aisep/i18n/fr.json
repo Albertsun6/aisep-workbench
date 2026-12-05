@@ -103,7 +103,7 @@
 	"gate.approval.elaboration.added": "{{source}} → cette spécification (ajoutée)",
 	"gate.approval.elaboration.removed": "{{source}} → cette spécification (supprimée)",
 	"gate.approval.elaboration.modified": "{{source}} → cette spécification (modifiée)",
-	"gate.approval.elaboration.unknown": "L’exigence qu’elle détaille a changé (une élaboration a été ajoutée, supprimée ou déplacée)",
+	"gate.approval.elaboration.unknown": "L’exigence qu’elle détaille n’est plus la même (une élaboration a été ajoutée, supprimée ou déplacée)",
 	"gate.approval.versionsElsewhere": "Les versions de publication s’approuvent à la porte de publication, pas ici : {{items}}.",
 	"gate.approval.versionsChanged": "Des versions de publication approuvées ont été modifiées ici : {{items}}. La vérification de fusion le refuse et aucune porte ne les approuve à nouveau. Annulez la modification et enregistrez une nouvelle version.",
 	"gate.approval.facts": "Les faits enregistrés après l’approbation (résultats de test, retours) ne demandent aucune approbation et n’en déclenchent pas de nouvelle : {{items}}.",

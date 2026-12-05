@@ -103,7 +103,7 @@
 	"gate.approval.elaboration.added": "{{source}} → diese Spezifikation (hinzugefügt)",
 	"gate.approval.elaboration.removed": "{{source}} → diese Spezifikation (entfernt)",
 	"gate.approval.elaboration.modified": "{{source}} → diese Spezifikation (geändert)",
-	"gate.approval.elaboration.unknown": "Die Anforderung, die sie ausarbeitet, hat sich geändert (eine Ausarbeitung wurde hinzugefügt, entfernt oder verschoben)",
+	"gate.approval.elaboration.unknown": "Geändert hat sich, welche Anforderung sie ausarbeitet (eine Ausarbeitung wurde hinzugefügt, entfernt oder verschoben)",
 	"gate.approval.versionsElsewhere": "Release-Versionen werden am Release-Gate freigegeben, nicht hier: {{items}}.",
 	"gate.approval.versionsChanged": "Freigegebene Release-Versionen wurden hier geändert: {{items}}. Die Merge-Prüfung lehnt das ab, und kein Gate gibt sie erneut frei. Bitte die Änderung zurücknehmen und eine neue Version eintragen.",
 	"gate.approval.facts": "Nach der Freigabe erfasste Fakten (Testergebnisse, Rückmeldungen) brauchen keine Freigabe und lösen auch keine erneute aus: {{items}}.",

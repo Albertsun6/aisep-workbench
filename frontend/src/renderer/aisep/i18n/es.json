@@ -103,7 +103,7 @@
 	"gate.approval.elaboration.added": "{{source}} → esta especificación (añadida)",
 	"gate.approval.elaboration.removed": "{{source}} → esta especificación (eliminada)",
 	"gate.approval.elaboration.modified": "{{source}} → esta especificación (modificada)",
-	"gate.approval.elaboration.unknown": "Cambió el requisito que detalla (se añadió, eliminó o movió una elaboración)",
+	"gate.approval.elaboration.unknown": "Cambió qué requisito detalla (se añadió, eliminó o movió una elaboración)",
 	"gate.approval.versionsElsewhere": "Las versiones de publicación se aprueban en la puerta de publicación, no aquí: {{items}}.",
 	"gate.approval.versionsChanged": "Aquí se modificaron versiones de publicación aprobadas: {{items}}. La comprobación de fusión lo rechaza y ninguna puerta vuelve a aprobarlas. Deshaz el cambio y registra una versión nueva.",
 	"gate.approval.facts": "Los hechos registrados tras la aprobación (resultados de pruebas, comentarios) no necesitan aprobación ni exigen una nueva: {{items}}.",

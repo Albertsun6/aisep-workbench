@@ -103,7 +103,7 @@
 	"gate.approval.elaboration.added": "{{source}} → esta especificação (adicionada)",
 	"gate.approval.elaboration.removed": "{{source}} → esta especificação (removida)",
 	"gate.approval.elaboration.modified": "{{source}} → esta especificação (alterada)",
-	"gate.approval.elaboration.unknown": "Mudou o requisito que ela detalha (uma elaboração foi adicionada, removida ou movida)",
+	"gate.approval.elaboration.unknown": "Mudou qual requisito ela detalha (uma elaboração foi adicionada, removida ou movida)",
 	"gate.approval.versionsElsewhere": "As versões de lançamento são aprovadas no portão de lançamento, não aqui: {{items}}.",
 	"gate.approval.versionsChanged": "Versões de lançamento aprovadas foram alteradas aqui: {{items}}. A verificação de merge recusa isso e nenhum portão as aprova de novo. Desfaça a alteração e registre uma nova versão.",
 	"gate.approval.facts": "Fatos registrados após a aprovação (resultados de testes, feedback) não precisam de aprovação nem exigem uma nova: {{items}}.",

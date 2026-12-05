@@ -698,6 +698,12 @@ describe("a specification to approve again because its elaborations changed", ()
 		expect(noteOf(region, SPEC)).toHaveTextContent(en["gate.approval.elaboration.unknown"]);
 	});
 
+	it("leaves out an elaboration from this specification to another one (it is the source, not the target)", async () => {
+		const outgoing = elaboration("elab3", "added", { iri: SPEC, label: "审计轨迹（改名）" }, { target: { iri: `${P}specY`, label: "规格Y" } });
+		const region = await openWith([ELAB], [outgoing, elaboration("elab2", "added", REQ_B)]);
+		expect(noteOf(region, SPEC)?.textContent).toBe(one("added", "需求乙"));
+	});
+
 	it("leaves out a relationship of another type and an elaboration that was only renamed", async () => {
 		const association = elaboration("assoc1", "added", REQ_A, { types: ["https://meta.linked.archi/archimate4/onto#Association"] });
 		const renamed = elaboration("elab1", "modified", REQ_A, { changedPredicates: ["http://www.w3.org/2004/02/skos/core#prefLabel"] });
