@@ -1,5 +1,5 @@
 // "改动元素" column of the AI activity area (aisep docs/mcp-interface.md §8 step 4, §5.8 "两个用途怎么调").
-import { AisepToolError, type AisepModelClient, type CallOptions, type DiffResult } from "./client";
+import { AisepToolError, unlistablePath, type AisepModelClient, type CallOptions, type DiffResult } from "./client";
 
 /** The branch's worktree is not usable (cleaned up, only on the remote, outside --allow-root): use the Git ref. */
 const FALLBACK_TO_REF = new Set(["WORKTREE_NOT_FOUND", "PATH_OUTSIDE_ROOT"]);
@@ -27,6 +27,8 @@ export type ChangedElementsView =
 	| { kind: "branchNotInRepo" }
 	| { kind: "cannotCompare" }
 	| { kind: "parseFailed" }
+	/** A directory or file under models/ cannot be listed in full: `file`, with a trailing "/" for a directory. */
+	| { kind: "unlistable"; file: string }
 	| { kind: "unavailable" };
 
 /** §5.8 error table, worktree-mode column; anything unknown is "unavailable". */
@@ -48,6 +50,8 @@ export function changedElementsView(data: BranchChanges | undefined, error: unkn
 			counts: result.counts,
 		};
 	}
+	const unlistable = unlistablePath(error);
+	if (unlistable !== undefined) return { kind: "unlistable", file: unlistable };
 	const code = error instanceof AisepToolError ? error.code : undefined;
 	switch (code) {
 		case "REF_NOT_FOUND":
@@ -56,6 +60,8 @@ export function changedElementsView(data: BranchChanges | undefined, error: unkn
 		case "NO_MERGE_BASE":
 		case "AMBIGUOUS_MERGE_BASE":
 			return { kind: "cannotCompare" };
+		// Any other PARSE_FAILED: a file the diff needs cannot be read or parsed (models/roots.json, for one).
+		case "PARSE_FAILED":
 		case "DIFF_PARSE_FAILED":
 		case "DIFF_BNODE_UNSUPPORTED":
 			return { kind: "parseFailed" };

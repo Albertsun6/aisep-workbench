@@ -22,11 +22,12 @@ describe("AISEP i18n namespace", () => {
 	});
 
 	// What a decision is about must be read in the approver's language: the English text must not stand in for it.
-	it("translates what a gate preselects and what a release decides on in every locale", () => {
+	// So must what to do when the workspace's model files cannot be listed in full (restore a directory's permissions).
+	it("translates what a gate preselects, what a release decides on and why the workspace cannot be read in every locale", () => {
 		const keys = englishKeys.filter((key) =>
-			/^gate\.approval\.(approves|others|gateNone|reapprove|elaboration\.|versions|facts|version\.|release(Approves|Versions|NoVersions|VersionsFailed)$)|^section\.gates\.(at\.|homesUnknown)/.test(key),
+			/^gate\.approval\.(approves|others|gateNone|reapprove|elaboration\.|versions|facts|version\.|release(Approves|Versions|NoVersions|VersionsFailed)$)|^section\.gates\.(at\.|homesUnknown)|^error\.reason\.unlistable$|^section\.aiActivity\.changed\.unlistable$/.test(key),
 		) as (keyof typeof aisepCatalogs.en)[];
-		expect(keys).toHaveLength(26);
+		expect(keys).toHaveLength(28);
 		for (const locale of APP_LOCALES) {
 			if (locale === "en") continue;
 			for (const key of keys) expect(aisepCatalogs[locale][key], `${locale} ${key}`).not.toBe(aisepCatalogs.en[key]);

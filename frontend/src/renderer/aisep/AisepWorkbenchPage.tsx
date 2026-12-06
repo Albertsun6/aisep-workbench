@@ -537,6 +537,7 @@ const CHANGED_ELEMENTS_TEXT = {
 	branchNotInRepo: "section.aiActivity.changed.branchNotInRepo",
 	cannotCompare: "section.aiActivity.changed.cannotCompare",
 	parseFailed: "section.aiActivity.changed.parseFailed",
+	unlistable: "section.aiActivity.changed.unlistable",
 	unavailable: "section.aiActivity.changedElementsUnavailable",
 } as const satisfies Record<string, AisepMessageKey>;
 
@@ -553,7 +554,10 @@ function ChangedElementsCell({ client, branch }: { client: AisepModelClient; bra
 	const detailId = useId();
 	if (diff.isLoading) return <span className="text-muted-foreground">{t("section.loading")}</span>;
 	const view = changedElementsView(diff.data, diff.error);
-	if (view.kind !== "count") return <span className="text-muted-foreground">{t(CHANGED_ELEMENTS_TEXT[view.kind])}</span>;
+	if (view.kind !== "count") {
+		const text = t(CHANGED_ELEMENTS_TEXT[view.kind], view.kind === "unlistable" ? { file: view.file } : undefined);
+		return <span className="text-muted-foreground">{text}</span>;
+	}
 	const { element: el, relationship: rel } = view.counts;
 	return (
 		<>
