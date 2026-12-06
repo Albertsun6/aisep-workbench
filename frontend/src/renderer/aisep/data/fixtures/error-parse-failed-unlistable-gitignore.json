@@ -5,6 +5,7 @@
 	"details": {
 		"file": "models/procurement/.gitignore",
 		"reason": "unlistable",
-		"error": "EACCES"
+		"error": "EACCES",
+		"source": "rule-file"
 	}
 }

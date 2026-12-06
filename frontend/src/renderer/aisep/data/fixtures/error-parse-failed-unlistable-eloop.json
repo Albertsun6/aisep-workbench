@@ -5,6 +5,7 @@
 	"details": {
 		"file": "models/workbench/governance/approval-20261121092130-architecture-5de8370.ttl",
 		"reason": "unlistable",
-		"error": "ELOOP"
+		"error": "ELOOP",
+		"source": "path"
 	}
 }

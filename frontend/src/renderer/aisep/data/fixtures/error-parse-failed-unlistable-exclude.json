@@ -5,6 +5,7 @@
 	"details": {
 		"file": "/home/me/repo/.git/info/exclude",
 		"reason": "unlistable",
-		"error": "EACCES"
+		"error": "EACCES",
+		"source": "rule-file"
 	}
 }

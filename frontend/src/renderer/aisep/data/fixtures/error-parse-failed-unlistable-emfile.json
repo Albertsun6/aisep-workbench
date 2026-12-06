@@ -5,6 +5,7 @@
 	"details": {
 		"file": "models/d/d/d/d/d/d/d/d/d/d/d/d/.gitignore",
 		"reason": "unlistable",
-		"error": "EMFILE"
+		"error": "EMFILE",
+		"source": "rule-file"
 	}
 }
