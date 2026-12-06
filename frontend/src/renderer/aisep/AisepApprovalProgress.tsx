@@ -6,7 +6,7 @@ import { useId } from "react";
 import { Check, RefreshCw } from "@/components/app-icons";
 import { Button } from "@/components/ui/button";
 import { APPROVAL_STAGES, DEFAULT_MAIN_REF, approvalProgress, type ApprovalStage } from "./data/approval-progress";
-import { AisepToolError, unlistablePath, type AisepModelClient } from "./data/client";
+import { AisepToolError, unlistableReason, type AisepModelClient, type UnlistableRemedy } from "./data/client";
 import { McpProtocolError, shouldRetryAisep } from "./data/mcp-client";
 import { aisepCatalogs, useAisepT, type AisepMessageKey, type AisepT } from "./i18n";
 
@@ -26,12 +26,43 @@ export const APPROVAL_STAGE_TEXT: Record<ApprovalStage, AisepMessageKey> = {
 
 const ERROR_CODE_PREFIX = "error.code.";
 
+const UNLISTABLE_REMEDY_TEXT = {
+	permission: "error.unlistableRemedy.permission",
+	symlink: "error.unlistableRemedy.symlink",
+	processFiles: "error.unlistableRemedy.processFiles",
+	systemFiles: "error.unlistableRemedy.systemFiles",
+	changed: "error.unlistableRemedy.changed",
+	other: "error.unlistableRemedy.other",
+} as const satisfies Record<UnlistableRemedy, AisepMessageKey>;
+
+/**
+ * An unlistable path (unlistableReason) in `keys`' words: the path or rule-file sentence, then the remedy for its error.
+ * The symlink remedy also names "this .gitignore is itself a symbolic link" when the file is named .gitignore and is not
+ * an absolute path, the shape of a .gitignore git reads as directory rules while listing models/ (the root's, models/'s
+ * and those of the directories it walks below): git 2.54.0 does not follow a symbolic link there, but does at
+ * info/exclude and core.excludesFile. A relative core.excludesFile named .gitignore that git does not also read as
+ * directory rules (outside the worktree, outside models/, in an ignored directory or a nested repository) is told so
+ * wrongly.
+ */
+export function unlistableText(
+	t: AisepT,
+	{ file, ruleFile, remedy }: { file: string; ruleFile: boolean; remedy: UnlistableRemedy },
+	keys: { path: AisepMessageKey; ruleFile: AisepMessageKey },
+): string {
+	const gitignore = remedy === "symlink" && file.split("/").at(-1) === ".gitignore" && !file.startsWith("/");
+	const remedyKey = gitignore ? "error.unlistableRemedy.symlinkGitignore" : UNLISTABLE_REMEDY_TEXT[remedy];
+	return t(ruleFile ? keys.ruleFile : keys.path, { file, remedy: t(remedyKey) });
+}
+
 /** What an error means, in the app's language, by its code (aisep errors.CODES and the client's own). */
 function errorText(error: unknown, t: AisepT): string {
 	if (!(error instanceof AisepToolError || error instanceof McpProtocolError)) return t("error.unexpected");
-	// PARSE_FAILED also means "a directory under models/ cannot be listed": name it and say what to do.
-	const unlistable = unlistablePath(error);
-	if (unlistable !== undefined) return t("error.reason.unlistable", { file: unlistable });
+	// PARSE_FAILED also means "the workspace's model files cannot be listed in full": a path (a directory, a file or a
+	// rule file) cannot be entered, read or told present or not, for EACCES, ELOOP, EMFILE, EIO, "unknown" or another
+	// error. Name it and give the remedy for details.error.
+	const unlistable = unlistableReason(error);
+	if (unlistable !== undefined)
+		return unlistableText(t, unlistable, { path: "error.reason.unlistable", ruleFile: "error.reason.unlistableRules" });
 	const key = `${ERROR_CODE_PREFIX}${error.code}`;
 	if (!Object.hasOwn(aisepCatalogs.en, key)) return t("error.unknownCode", { code: error.code });
 	return t(key as AisepMessageKey, error instanceof McpProtocolError ? { status: error.status } : undefined);

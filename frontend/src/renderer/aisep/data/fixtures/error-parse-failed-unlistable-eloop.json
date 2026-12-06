@@ -1,0 +1,10 @@
+{
+	"code": "PARSE_FAILED",
+	"message": "models/workbench/governance/approval-20261121092130-architecture-5de8370.ttl 列不出来或判断不了在不在（ELOOP），工作区的模型文件集合不完整，不往下算；路径上的符号链接绕成了环，或这个 .gitignore 本身是符号链接（git 不跟随），去掉环或换成普通文件后重试",
+	"retryable": false,
+	"details": {
+		"file": "models/workbench/governance/approval-20261121092130-architecture-5de8370.ttl",
+		"reason": "unlistable",
+		"error": "ELOOP"
+	}
+}

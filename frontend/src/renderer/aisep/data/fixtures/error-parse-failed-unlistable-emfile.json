@@ -1,0 +1,10 @@
+{
+	"code": "PARSE_FAILED",
+	"message": "models/d/d/d/d/d/d/d/d/d/d/d/d/.gitignore 这份规则文件读不了（EMFILE；也可能是它所在的某级目录进不去，它本身不一定存在），判断不了哪些文件该列，工作区的模型文件集合不完整，不往下算；打开的文件数到了上限，调高打开文件数上限（如 ulimit -n）后重试",
+	"retryable": false,
+	"details": {
+		"file": "models/d/d/d/d/d/d/d/d/d/d/d/d/.gitignore",
+		"reason": "unlistable",
+		"error": "EMFILE"
+	}
+}

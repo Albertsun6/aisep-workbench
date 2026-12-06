@@ -1,0 +1,10 @@
+{
+	"code": "PARSE_FAILED",
+	"message": "models/procurement/.gitignore 这份规则文件读不了（EACCES；也可能是它所在的某级目录进不去，它本身不一定存在），判断不了哪些文件该列，工作区的模型文件集合不完整，不往下算；恢复权限后重试",
+	"retryable": false,
+	"details": {
+		"file": "models/procurement/.gitignore",
+		"reason": "unlistable",
+		"error": "EACCES"
+	}
+}

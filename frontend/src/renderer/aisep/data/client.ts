@@ -523,16 +523,37 @@ export class AisepToolError extends Error {
 	}
 }
 
+/** What to do about an unlistable path, by details.error: the same groups as aisep gitio._REMEDY, anything else "other". */
+export type UnlistableRemedy = "permission" | "symlink" | "processFiles" | "systemFiles" | "changed" | "other";
+
+const UNLISTABLE_REMEDY: Record<string, UnlistableRemedy> = {
+	EACCES: "permission",
+	EPERM: "permission",
+	ELOOP: "symlink",
+	EMFILE: "processFiles",
+	ENFILE: "systemFiles",
+	ENOENT: "changed",
+	ENOTDIR: "changed",
+};
+
 /**
- * The directory (with a trailing "/") or file a PARSE_FAILED names when the workspace's model files cannot be listed
- * in full (details.reason "unlistable", aisep gitio._unlistable): the whole call is refused until it or a directory
- * above it is fixed: its permissions (a directory without x names a file or subdirectory inside), or a symlink loop
- * (ELOOP). Undefined for any other error, including the other PARSE_FAILED cases (a file that cannot be read or parsed).
+ * A PARSE_FAILED for workspace model files that cannot be listed in full (details.reason "unlistable", aisep
+ * gitio._unlistable): the whole call is refused. `file` is the path (a directory, a file or a rule file) that cannot be
+ * entered, read or told present or not: a directory git cannot open (trailing "/"), a listed file lstat cannot tell
+ * (as under a directory with read but no search permission), or a rule file git cannot read (a .gitignore, which may
+ * not exist, info/exclude, info/sparse-checkout or the global ignore file, maybe absolute). details.error is the errno
+ * name (EACCES, EPERM, ELOOP, EMFILE, ENFILE, ENOENT, ENOTDIR, EIO …), "unknown" when git's wording is not recognised, or
+ * an exception's class name; `remedy` follows it alone. `ruleFile` tells the rule-file case from details alone (aisep
+ * tells it from git's warning): a .gitignore, or a path outside models/ (git walks only models/; lstat sees only files
+ * under it). Undefined for any other error, including the other PARSE_FAILED cases (a file that cannot be read or parsed).
  */
-export function unlistablePath(error: unknown): string | undefined {
+export function unlistableReason(error: unknown): { file: string; ruleFile: boolean; remedy: UnlistableRemedy } | undefined {
 	if (!(error instanceof AisepToolError) || error.code !== "PARSE_FAILED" || error.details?.reason !== "unlistable") return undefined;
-	const file = error.details.file;
-	return typeof file === "string" ? file : undefined;
+	const { file, error: errno } = error.details;
+	if (typeof file !== "string") return undefined;
+	const ruleFile = file.split("/").at(-1) === ".gitignore" || !file.startsWith("models/");
+	const remedy = typeof errno === "string" && Object.hasOwn(UNLISTABLE_REMEDY, errno) ? UNLISTABLE_REMEDY[errno] : "other";
+	return { file, ruleFile, remedy };
 }
 
 /** F7: approvalState is an IRI, not a string. */
