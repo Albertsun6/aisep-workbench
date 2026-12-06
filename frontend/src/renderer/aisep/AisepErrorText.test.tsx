@@ -128,10 +128,11 @@ describe("AISEP error text", () => {
 		);
 	});
 
-	// ELOOP on a rule file (none recorded): git 2.54.0 does not follow a symbolic link at an in-tree .gitignore, so even one
-	// to a regular file gives ELOOP there; it does follow one at info/exclude and core.excludesFile (no warning for one to a
-	// regular file; ELOOP for a loop or a chain past the system's limit). A file named .gitignore that is not an absolute
-	// path is told it may itself be the symbolic link; any other file is not.
+	// ELOOP on a rule file (none recorded): git 2.54.0 does not follow a symbolic link at a .gitignore it reads as directory
+	// rules while listing models/ (the root's, models/'s, those of the directories it walks below), so even one to a
+	// regular file gives ELOOP there; it does follow one at info/exclude and at a core.excludesFile it does not also read
+	// so (no warning for one to a regular file; ELOOP for a loop or a chain past the system's limit). A file named
+	// .gitignore that is not an absolute path is told it may itself be the symbolic link; any other file is not.
 	it.each([
 		["models/p/.gitignore", "models/p/.gitignore 这份规则文件读不了（也可能是它所在的某级目录进不去，它本身不一定存在），判断不了哪些文件该列，工作区的模型文件不完整，没有往下算；路径上的符号链接绕成了环或层数过多，或这个 .gitignore 本身是符号链接（git 不跟随）：去掉环、减少链接层数或换成普通文件后重试。"],
 		[".gitignore", ".gitignore 这份规则文件读不了（也可能是它所在的某级目录进不去，它本身不一定存在），判断不了哪些文件该列，工作区的模型文件不完整，没有往下算；路径上的符号链接绕成了环或层数过多，或这个 .gitignore 本身是符号链接（git 不跟随）：去掉环、减少链接层数或换成普通文件后重试。"],
