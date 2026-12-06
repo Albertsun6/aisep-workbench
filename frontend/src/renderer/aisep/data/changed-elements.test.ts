@@ -132,9 +132,12 @@ describe("changedElementsView (§5.8 error table)", () => {
 	});
 
 	// details.source is aisep's own judgement (the prefix of git's first refusing warning) and wins over file's shape:
-	// each value is given with a file whose shape says the opposite. The first two of each are #54's limit 1 (recorded
-	// by aisep #275: a relative core.excludesFile under models/; a directory named "x/.gitignore\nb" cut at the newline
-	// when git's wording is not recognised); "path" with a .gitignore is made up (lstat lists only .ttl files).
+	// each value is given with a file whose shape says the opposite. Measured by aisep #275: models/rules.txt (a relative
+	// core.excludesFile under models/), models/a (a rule file whose path holds a newline, cut before it when git's
+	// wording is not recognised), models/procurement/x/.gitignore (a directory named "x/.gitignore\nb" cut at the
+	// newline) and the directory path running on to a later line (git's output made up by a wrapper there). Made up
+	// here: models/a/ with "rule-file", /h/.gitignore/ with "directory", and both "path" ones (lstat lists only .ttl
+	// files, under models/).
 	it.each([
 		["models/rules.txt", "rule-file", true], ["models/a", "rule-file", true], ["models/a/", "rule-file", true],
 		["models/procurement/x/.gitignore", "directory", false], ["models/m/': Zugriff verweigert\nx/.gitignore", "directory", false],

@@ -547,10 +547,12 @@ const UNLISTABLE_REMEDY: Record<string, UnlistableRemedy> = {
  * details.source when it is one of aisep's three values ("rule-file"; "directory" or "path" are not), the same judgement
  * as aisep's first half of the message (the prefix of git's first refusing warning, not the shape of `file`). An older
  * aisep sends no source; then, as for any other value, it is told from `file`'s shape: a .gitignore, or a path outside
- * models/ (git walks only models/; lstat sees only files under it). That guess is wrong for a relative
- * core.excludesFile under models/ (such as models/rules.txt: told a path), and for a directory whose name holds a newline
- * right after "/.gitignore" when git's wording is not recognised (told a rule file). Undefined for any other error,
- * including the other PARSE_FAILED cases (a file that cannot be read or parsed).
+ * models/ (git walks only models/; lstat sees only files under it). That guess is wrong at least for: a relative
+ * core.excludesFile under models/ (such as models/rules.txt) and a rule file whose path holds a newline, cut before it
+ * when git's wording is not recognised (such as models/a), both told a path; a directory whose name holds a newline
+ * right after "/.gitignore", cut there when git's wording is not recognised, and a directory path that runs on to a
+ * later line ending in ".gitignore': <known wording>", both told a rule file. Undefined for any other error, including
+ * the other PARSE_FAILED cases (a file that cannot be read or parsed).
  */
 export function unlistableReason(error: unknown): { file: string; ruleFile: boolean; remedy: UnlistableRemedy } | undefined {
 	if (!(error instanceof AisepToolError) || error.code !== "PARSE_FAILED" || error.details?.reason !== "unlistable") return undefined;
