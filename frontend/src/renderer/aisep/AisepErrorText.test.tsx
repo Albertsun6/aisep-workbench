@@ -89,7 +89,7 @@ describe("AISEP error text", () => {
 		await appI18n.changeLanguage("zh-CN");
 		const error = new AisepToolError(envelope.code, envelope.message, envelope.retryable, undefined, envelope.details);
 		expect(shown(error)).toEqual([
-			`无法加载：${envelope.details.file} 进不去、读不了或判断不了在不在，工作区的模型文件不完整，没有往下算；检查并恢复它和上级目录的权限后重试。`,
+			`无法加载：${envelope.details.file} 进不去、读不了或判断不了在不在，工作区的模型文件不完整，没有往下算；检查它和上级目录的权限与符号链接，修好后重试。`,
 			`详情：${envelope.message}`,
 		]);
 	});
