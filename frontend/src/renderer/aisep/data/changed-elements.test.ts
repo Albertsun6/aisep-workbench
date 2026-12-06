@@ -100,12 +100,13 @@ describe("changedElementsView (§5.8 error table)", () => {
 	});
 
 	// aisep gitio._REMEDY: EACCES / EPERM, ELOOP, EMFILE, ENFILE, ENOENT / ENOTDIR; any other errno name, "unknown" or an
-	// exception class name takes the default, and so does anything that is not an own key of the table.
+	// exception class name takes the default, and so does anything that is not an own key of the table or not a string
+	// (Object.hasOwn would turn ["EACCES"] into the key "EACCES").
 	it.each([
 		["EACCES", "permission"], ["EPERM", "permission"], ["ELOOP", "symlink"], ["EMFILE", "processFiles"],
 		["ENFILE", "systemFiles"], ["ENOENT", "changed"], ["ENOTDIR", "changed"],
 		["EIO", "other"], ["unknown", "other"], ["OSError", "other"], ["eacces", "other"], ["toString", "other"],
-		["constructor", "other"], [undefined, "other"], [13, "other"],
+		["constructor", "other"], [undefined, "other"], [13, "other"], [["EACCES"], "other"],
 	])("details.error %s -> remedy %s", (error, remedy) => {
 		const view = changedElementsView(undefined, new AisepToolError("PARSE_FAILED", "m", false, undefined,
 			{ file: "models/a/", reason: "unlistable", error }));

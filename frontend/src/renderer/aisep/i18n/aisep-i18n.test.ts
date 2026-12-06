@@ -28,7 +28,7 @@ describe("AISEP i18n namespace", () => {
 		const keys = englishKeys.filter((key) =>
 			/^gate\.approval\.(approves|others|gateNone|reapprove|elaboration\.|versions|facts|version\.|release(Approves|Versions|NoVersions|VersionsFailed)$)|^section\.gates\.(at\.|homesUnknown)|^error\.reason\.unlistable(Rules)?$|^section\.aiActivity\.changed\.unlistable(Rules)?$|^error\.unlistableRemedy\./.test(key),
 		) as (keyof typeof aisepCatalogs.en)[];
-		expect(keys).toHaveLength(36);
+		expect(keys).toHaveLength(37);
 		for (const locale of APP_LOCALES) {
 			if (locale === "en") continue;
 			for (const key of keys) expect(aisepCatalogs[locale][key], `${locale} ${key}`).not.toBe(aisepCatalogs.en[key]);

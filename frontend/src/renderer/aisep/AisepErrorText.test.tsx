@@ -95,7 +95,7 @@ describe("AISEP error text", () => {
 		["0600", unlistableFile,
 			"无法加载：models/workbench/governance/approval-20261121092130-architecture-5de8370.ttl 进不去、读不了或判断不了在不在，工作区的模型文件不完整，没有往下算；检查它和上级目录的权限，恢复后重试。"],
 		["ELOOP", unlistableEloop,
-			"无法加载：models/workbench/governance/approval-20261121092130-architecture-5de8370.ttl 进不去、读不了或判断不了在不在，工作区的模型文件不完整，没有往下算；路径上的符号链接绕成了环或层数过多，或这个 .gitignore 本身是符号链接（git 不跟随）：去掉环、减少链接层数或换成普通文件后重试。"],
+			"无法加载：models/workbench/governance/approval-20261121092130-architecture-5de8370.ttl 进不去、读不了或判断不了在不在，工作区的模型文件不完整，没有往下算；路径上的符号链接绕成了环或层数过多：去掉环或减少链接层数后重试。"],
 		[".gitignore 000", unlistableGitignore,
 			"无法加载：models/procurement/.gitignore 这份规则文件读不了（也可能是它所在的某级目录进不去，它本身不一定存在），判断不了哪些文件该列，工作区的模型文件不完整，没有往下算；检查它和上级目录的权限，恢复后重试。"],
 		["EMFILE", unlistableEmfile,
@@ -126,6 +126,21 @@ describe("AISEP error text", () => {
 		expect(shown(new AisepToolError("PARSE_FAILED", "m", false, undefined, details))[0]).toBe(
 			`无法加载：models/a/ 进不去、读不了或判断不了在不在，工作区的模型文件不完整，没有往下算；${remedy}`,
 		);
+	});
+
+	// ELOOP on a rule file (none recorded): git 2.54.0 does not follow a symbolic link at an in-tree .gitignore, so even one
+	// to a regular file gives ELOOP there; it does follow one at info/exclude and core.excludesFile, which give ELOOP only
+	// for a loop. Only an in-tree .gitignore is told it may itself be the symbolic link.
+	it.each([
+		["models/p/.gitignore", "models/p/.gitignore 这份规则文件读不了（也可能是它所在的某级目录进不去，它本身不一定存在），判断不了哪些文件该列，工作区的模型文件不完整，没有往下算；路径上的符号链接绕成了环或层数过多，或这个 .gitignore 本身是符号链接（git 不跟随）：去掉环、减少链接层数或换成普通文件后重试。"],
+		[".gitignore", ".gitignore 这份规则文件读不了（也可能是它所在的某级目录进不去，它本身不一定存在），判断不了哪些文件该列，工作区的模型文件不完整，没有往下算；路径上的符号链接绕成了环或层数过多，或这个 .gitignore 本身是符号链接（git 不跟随）：去掉环、减少链接层数或换成普通文件后重试。"],
+		[".git/info/exclude", ".git/info/exclude 这份规则文件读不了（也可能是它所在的某级目录进不去，它本身不一定存在），判断不了哪些文件该列，工作区的模型文件不完整，没有往下算；路径上的符号链接绕成了环或层数过多：去掉环或减少链接层数后重试。"],
+		["/h/.gitignore", "/h/.gitignore 这份规则文件读不了（也可能是它所在的某级目录进不去，它本身不一定存在），判断不了哪些文件该列，工作区的模型文件不完整，没有往下算；路径上的符号链接绕成了环或层数过多：去掉环或减少链接层数后重试。"],
+		["models/.gitignore/", "models/.gitignore/ 进不去、读不了或判断不了在不在，工作区的模型文件不完整，没有往下算；路径上的符号链接绕成了环或层数过多：去掉环或减少链接层数后重试。"],
+	])("gives the symlink remedy for ELOOP on %s", async (file, line) => {
+		await appI18n.changeLanguage("zh-CN");
+		const details = { file, reason: "unlistable", error: "ELOOP" };
+		expect(shown(new AisepToolError("PARSE_FAILED", "m", false, undefined, details))[0]).toBe(`无法加载：${line}`);
 	});
 
 	it("keeps the general PARSE_FAILED text without the unlistable reason, and the code's own text for another code", async () => {

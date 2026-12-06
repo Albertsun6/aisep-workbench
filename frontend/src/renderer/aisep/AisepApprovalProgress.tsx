@@ -35,13 +35,19 @@ const UNLISTABLE_REMEDY_TEXT = {
 	other: "error.unlistableRemedy.other",
 } as const satisfies Record<UnlistableRemedy, AisepMessageKey>;
 
-/** An unlistable path (unlistableReason) in `keys`' words: the path or rule-file sentence, then the remedy for its error. */
+/**
+ * An unlistable path (unlistableReason) in `keys`' words: the path or rule-file sentence, then the remedy for its error.
+ * The symlink remedy also names "this .gitignore is itself a symbolic link" only for an in-tree .gitignore (a relative
+ * path): git does not follow a symbolic link there, but does at info/exclude and core.excludesFile (git 2.54.0).
+ */
 export function unlistableText(
 	t: AisepT,
 	{ file, ruleFile, remedy }: { file: string; ruleFile: boolean; remedy: UnlistableRemedy },
 	keys: { path: AisepMessageKey; ruleFile: AisepMessageKey },
 ): string {
-	return t(ruleFile ? keys.ruleFile : keys.path, { file, remedy: t(UNLISTABLE_REMEDY_TEXT[remedy]) });
+	const gitignore = remedy === "symlink" && file.split("/").at(-1) === ".gitignore" && !file.startsWith("/");
+	const remedyKey = gitignore ? "error.unlistableRemedy.symlinkGitignore" : UNLISTABLE_REMEDY_TEXT[remedy];
+	return t(ruleFile ? keys.ruleFile : keys.path, { file, remedy: t(remedyKey) });
 }
 
 /** What an error means, in the app's language, by its code (aisep errors.CODES and the client's own). */
