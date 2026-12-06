@@ -6,6 +6,7 @@ import { fixtureClient } from "./fixture-client";
 import diffRefFallback from "./fixtures/diff-ref-fallback.json";
 import diffWtDirty from "./fixtures/diff-wt-dirty.json";
 import unlistable from "./fixtures/error-parse-failed-unlistable.json";
+import unlistableFile from "./fixtures/error-parse-failed-unlistable-file.json";
 import unlistableUntracked from "./fixtures/error-parse-failed-unlistable-untracked.json";
 import refNotFound from "./fixtures/error-ref-not-found.json";
 import worktreeNotFound from "./fixtures/error-worktree-not-found.json";
@@ -71,11 +72,14 @@ describe("changedElementsView (§5.8 error table)", () => {
 	});
 
 	// Recorded from aisep (cacf7a3) model_diff {worktree} on a worktree whose models/workbench/governance/ is mode 000
-	// (tracked files inside), and one whose models/procurement/drafts/ is mode 0311 (only an untracked new file inside).
+	// (tracked files inside), one whose models/procurement/drafts/ is mode 0311 (only an untracked new file inside), and
+	// one whose models/workbench/governance/ is mode 0600 (readable, not searchable): then the first tracked file inside is
+	// named, not the directory.
 	it.each([
 		["000", unlistable, "models/workbench/governance/"],
 		["0311", unlistableUntracked, "models/procurement/drafts/"],
-	])("PARSE_FAILED unlistable (%s) -> unlistable, naming the directory", (_, envelope, file) => {
+		["0600", unlistableFile, "models/workbench/governance/approval-20261121092130-architecture-5de8370.ttl"],
+	])("PARSE_FAILED unlistable (%s) -> unlistable, naming the path", (_, envelope, file) => {
 		expect(changedElementsView(undefined, toolError(envelope as Envelope))).toEqual({ kind: "unlistable", file });
 		// It replaces a count shown before, as any error other than WORKTREE_CHANGED does.
 		expect(changedElementsView({ result: diffWtDirty as DiffResult, viaRef: false }, toolError(envelope as Envelope))).toEqual({ kind: "unlistable", file });

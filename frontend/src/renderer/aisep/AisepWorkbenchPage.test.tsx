@@ -348,7 +348,7 @@ describe("AisepWorkbenchPage changed-elements column (§8 step 4)", () => {
 		await vi.waitFor(() => expect(c.textContent).toBe(en["section.aiActivity.changedElementsUnavailable"]));
 	});
 
-	it("names the directory that cannot be listed (PARSE_FAILED unlistable) and says to restore its permissions", async () => {
+	it("names the path that cannot be listed (PARSE_FAILED unlistable) and says to check its permissions", async () => {
 		const { code, message, retryable, details } = unlistable;
 		const { client } = diffingClient({ diff: () => Promise.reject(new AisepToolError(code, message, retryable, undefined, details)) });
 		renderPage(client, fakeSessions([branchRow("feat/clean")]));

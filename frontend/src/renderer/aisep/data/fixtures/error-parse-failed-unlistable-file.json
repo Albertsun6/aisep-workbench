@@ -1,0 +1,10 @@
+{
+	"code": "PARSE_FAILED",
+	"message": "models/workbench/governance/approval-20261121092130-architecture-5de8370.ttl 列不出来或判断不了在不在（EACCES），工作区的模型文件集合不完整，不往下算；恢复权限后重试",
+	"retryable": false,
+	"details": {
+		"file": "models/workbench/governance/approval-20261121092130-architecture-5de8370.ttl",
+		"reason": "unlistable",
+		"error": "EACCES"
+	}
+}

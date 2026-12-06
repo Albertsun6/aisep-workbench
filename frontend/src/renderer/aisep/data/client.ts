@@ -525,8 +525,8 @@ export class AisepToolError extends Error {
 
 /**
  * The directory (with a trailing "/") or file a PARSE_FAILED names when the workspace's model files cannot be listed
- * in full (details.reason "unlistable", aisep gitio._unlistable): the whole call is refused until its permissions are
- * restored. Undefined for any other error, including the other PARSE_FAILED cases (a file that cannot be read or parsed).
+ * in full (details.reason "unlistable", aisep gitio._unlistable): the whole call is refused until the permissions of it
+ * or of a directory above it are restored (a directory without x names a file or subdirectory inside). Undefined for any other error, including the other PARSE_FAILED cases (a file that cannot be read or parsed).
  */
 export function unlistablePath(error: unknown): string | undefined {
 	if (!(error instanceof AisepToolError) || error.code !== "PARSE_FAILED" || error.details?.reason !== "unlistable") return undefined;

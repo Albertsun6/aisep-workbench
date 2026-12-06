@@ -4,6 +4,7 @@ import { APP_LOCALES, appI18n } from "../i18n";
 import { AisepErrorText } from "./AisepApprovalProgress";
 import { AisepToolError } from "./data/client";
 import unlistable from "./data/fixtures/error-parse-failed-unlistable.json";
+import unlistableFile from "./data/fixtures/error-parse-failed-unlistable-file.json";
 import unlistableUntracked from "./data/fixtures/error-parse-failed-unlistable-untracked.json";
 import { McpProtocolError } from "./data/mcp-client";
 import { aisepCatalogs, aisepFixedT, type AisepMessageKey } from "./i18n";
@@ -79,15 +80,16 @@ describe("AISEP error text", () => {
 	});
 
 	// aisep #270: PARSE_FAILED with details.reason "unlistable" (recorded from model_diff / model_gate on a worktree whose
-	// directory under models/ is mode 000, or 0311 with only an untracked new file inside).
+	// directory under models/ is mode 000, or 0311 with only an untracked new file inside, or 0600, which names a file).
 	it.each([
 		["000", unlistable],
 		["0311", unlistableUntracked],
-	])("names the directory that cannot be listed (%s) and says to restore its permissions", async (_, envelope) => {
+		["0600", unlistableFile],
+	])("names the path that cannot be listed (%s) and says to check it and the directories above it", async (_, envelope) => {
 		await appI18n.changeLanguage("zh-CN");
 		const error = new AisepToolError(envelope.code, envelope.message, envelope.retryable, undefined, envelope.details);
 		expect(shown(error)).toEqual([
-			`无法加载：${envelope.details.file} 进不去或读不了，工作区的模型文件不完整，没有往下算；恢复权限后重试。`,
+			`无法加载：${envelope.details.file} 进不去、读不了或判断不了在不在，工作区的模型文件不完整，没有往下算；检查并恢复它和上级目录的权限后重试。`,
 			`详情：${envelope.message}`,
 		]);
 	});
