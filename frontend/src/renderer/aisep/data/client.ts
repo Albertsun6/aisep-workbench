@@ -523,6 +523,18 @@ export class AisepToolError extends Error {
 	}
 }
 
+/**
+ * The directory (with a trailing "/") or file a PARSE_FAILED names when the workspace's model files cannot be listed
+ * in full (details.reason "unlistable", aisep gitio._unlistable): the whole call is refused until it or a directory
+ * above it is fixed: its permissions (a directory without x names a file or subdirectory inside), or a symlink loop
+ * (ELOOP). Undefined for any other error, including the other PARSE_FAILED cases (a file that cannot be read or parsed).
+ */
+export function unlistablePath(error: unknown): string | undefined {
+	if (!(error instanceof AisepToolError) || error.code !== "PARSE_FAILED" || error.details?.reason !== "unlistable") return undefined;
+	const file = error.details.file;
+	return typeof file === "string" ? file : undefined;
+}
+
 /** F7: approvalState is an IRI, not a string. */
 export const APPROVAL_STATE_IRI: Record<string, ApprovalState> = {
 	"https://meta.linked.archi/core#Proposed": "Proposed",

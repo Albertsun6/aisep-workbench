@@ -30,6 +30,7 @@ import diffRefFallback from "./data/fixtures/diff-ref-fallback.json";
 import diffWtClean from "./data/fixtures/diff-wt-clean.json";
 import diffWtDirty from "./data/fixtures/diff-wt-dirty.json";
 import diffWtIncomplete from "./data/fixtures/diff-wt-incomplete.json";
+import unlistable from "./data/fixtures/error-parse-failed-unlistable.json";
 import approvedOnBranch from "./data/fixtures/approved-on-branch.json";
 import elementsQuery from "./data/fixtures/elements-query.json";
 import refNotFound from "./data/fixtures/error-ref-not-found.json";
@@ -345,6 +346,16 @@ describe("AisepWorkbenchPage changed-elements column (§8 step 4)", () => {
 		renderPage(client, fakeSessions([branchRow("feat/clean")]));
 		const c = await cell("feat/clean");
 		await vi.waitFor(() => expect(c.textContent).toBe(en["section.aiActivity.changedElementsUnavailable"]));
+	});
+
+	it("names the path that cannot be listed (PARSE_FAILED unlistable) and says to check its permissions", async () => {
+		const { code, message, retryable, details } = unlistable;
+		const { client } = diffingClient({ diff: () => Promise.reject(new AisepToolError(code, message, retryable, undefined, details)) });
+		renderPage(client, fakeSessions([branchRow("feat/clean")]));
+		const c = await cell("feat/clean");
+		await vi.waitFor(() =>
+			expect(c.textContent).toBe(en["section.aiActivity.changed.unlistable"].replace("{{file}}", "models/workbench/governance/")),
+		);
 	});
 
 	it("refetches on an interval and keeps the last number when the worktree keeps changing (WORKTREE_CHANGED)", async () => {

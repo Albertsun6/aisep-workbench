@@ -6,7 +6,7 @@ import { useId } from "react";
 import { Check, RefreshCw } from "@/components/app-icons";
 import { Button } from "@/components/ui/button";
 import { APPROVAL_STAGES, DEFAULT_MAIN_REF, approvalProgress, type ApprovalStage } from "./data/approval-progress";
-import { AisepToolError, type AisepModelClient } from "./data/client";
+import { AisepToolError, unlistablePath, type AisepModelClient } from "./data/client";
 import { McpProtocolError, shouldRetryAisep } from "./data/mcp-client";
 import { aisepCatalogs, useAisepT, type AisepMessageKey, type AisepT } from "./i18n";
 
@@ -29,6 +29,9 @@ const ERROR_CODE_PREFIX = "error.code.";
 /** What an error means, in the app's language, by its code (aisep errors.CODES and the client's own). */
 function errorText(error: unknown, t: AisepT): string {
 	if (!(error instanceof AisepToolError || error instanceof McpProtocolError)) return t("error.unexpected");
+	// PARSE_FAILED also means "a directory under models/ cannot be listed": name it and say what to do.
+	const unlistable = unlistablePath(error);
+	if (unlistable !== undefined) return t("error.reason.unlistable", { file: unlistable });
 	const key = `${ERROR_CODE_PREFIX}${error.code}`;
 	if (!Object.hasOwn(aisepCatalogs.en, key)) return t("error.unknownCode", { code: error.code });
 	return t(key as AisepMessageKey, error instanceof McpProtocolError ? { status: error.status } : undefined);

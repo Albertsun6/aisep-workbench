@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { APP_LOCALES, appI18n } from "../i18n";
 import { AisepErrorText } from "./AisepApprovalProgress";
 import { AisepToolError } from "./data/client";
+import unlistable from "./data/fixtures/error-parse-failed-unlistable.json";
+import unlistableFile from "./data/fixtures/error-parse-failed-unlistable-file.json";
+import unlistableUntracked from "./data/fixtures/error-parse-failed-unlistable-untracked.json";
 import { McpProtocolError } from "./data/mcp-client";
 import { aisepCatalogs, aisepFixedT, type AisepMessageKey } from "./i18n";
 
@@ -74,6 +77,34 @@ describe("AISEP error text", () => {
 		expect(error.code).toBe(code);
 		const t = aisepFixedT(appI18n, "zh-CN");
 		expect(shown(error)[0]).toBe(t("gate.error", { message: t(`error.code.${code}` as AisepMessageKey, { status: error.status }) }));
+	});
+
+	// aisep #270: PARSE_FAILED with details.reason "unlistable" (recorded from model_diff / model_gate on a worktree whose
+	// directory under models/ is mode 000, or 0311 with only an untracked new file inside, or 0600, which names a file).
+	it.each([
+		["000", unlistable],
+		["0311", unlistableUntracked],
+		["0600", unlistableFile],
+	])("names the path that cannot be listed (%s) and says to check it and the directories above it", async (_, envelope) => {
+		await appI18n.changeLanguage("zh-CN");
+		const error = new AisepToolError(envelope.code, envelope.message, envelope.retryable, undefined, envelope.details);
+		expect(shown(error)).toEqual([
+			`无法加载：${envelope.details.file} 进不去、读不了或判断不了在不在，工作区的模型文件不完整，没有往下算；检查它和上级目录的权限与符号链接，修好后重试。`,
+			`详情：${envelope.message}`,
+		]);
+	});
+
+	it("keeps the general PARSE_FAILED text without the unlistable reason, and the code's own text for another code", async () => {
+		await appI18n.changeLanguage("zh-CN");
+		const general = "无法加载：有文件读不了或内容不合法（模型文件、元模型模块文件、动作目录或 models/roots.json），没有往下算。";
+		const { file } = unlistable.details;
+		const text = (code: string, details?: Record<string, unknown>) => shown(new AisepToolError(code, "m", false, undefined, details))[0];
+		expect(text("PARSE_FAILED")).toBe(general);
+		expect(text("PARSE_FAILED", { file: "models/a.ttl", error: "unexpected token" })).toBe(general);
+		expect(text("PARSE_FAILED", { file, reason: "other", error: "EACCES" })).toBe(general);
+		expect(text("PARSE_FAILED", { file, error: "unlistable" })).toBe(general);
+		expect(text("PARSE_FAILED", { reason: "unlistable", error: "EACCES" })).toBe(general);
+		expect(text("CONFLICT", unlistable.details)).toBe(`无法加载：${aisepCatalogs["zh-CN"]["error.code.CONFLICT"]}`);
 	});
 
 	it("names an unknown code, and calls anything without a code unexpected", async () => {
