@@ -87,7 +87,10 @@ describe("changedElementsView (§5.8 error table)", () => {
 		expect(view("PARSE_FAILED", { ...details, reason: "other" })).toBe("parseFailed");
 		expect(view("PARSE_FAILED", { file: details.file, error: "unlistable" })).toBe("parseFailed");
 		expect(view("PARSE_FAILED", { ...details, file: undefined })).toBe("parseFailed");
+		expect(view("PARSE_FAILED", { ...details, file: 42 })).toBe("parseFailed");
 		expect(view("INTERNAL", details)).toBe("unavailable");
+		// Only a tool error: another error that happens to carry the same fields is not the server's answer.
+		expect(changedElementsView(undefined, Object.assign(new Error("m"), { code: "PARSE_FAILED", details })).kind).toBe("unavailable");
 	});
 
 	it("shows the error, not the last count, when a later refetch fails otherwise", () => {
