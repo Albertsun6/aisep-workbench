@@ -31,6 +31,8 @@ import diffWtClean from "./data/fixtures/diff-wt-clean.json";
 import diffWtDirty from "./data/fixtures/diff-wt-dirty.json";
 import diffWtIncomplete from "./data/fixtures/diff-wt-incomplete.json";
 import unlistable from "./data/fixtures/error-parse-failed-unlistable.json";
+import unlistableEmfile from "./data/fixtures/error-parse-failed-unlistable-emfile.json";
+import unlistableUnknown from "./data/fixtures/error-parse-failed-unlistable-unknown.json";
 import approvedOnBranch from "./data/fixtures/approved-on-branch.json";
 import elementsQuery from "./data/fixtures/elements-query.json";
 import refNotFound from "./data/fixtures/error-ref-not-found.json";
@@ -348,14 +350,18 @@ describe("AisepWorkbenchPage changed-elements column (§8 step 4)", () => {
 		await vi.waitFor(() => expect(c.textContent).toBe(en["section.aiActivity.changedElementsUnavailable"]));
 	});
 
-	it("names the path that cannot be listed (PARSE_FAILED unlistable) and says to check its permissions", async () => {
-		const { code, message, retryable, details } = unlistable;
+	it.each([
+		["EACCES", unlistable, "未统计：models/workbench/governance/ 进不去、读不了或判断不了在不在；检查它和上级目录的权限，恢复后重试。"],
+		["EMFILE on a rule file", unlistableEmfile,
+			"未统计：models/d/d/d/d/d/d/d/d/d/d/d/d/.gitignore 这份规则文件读不了（也可能是它所在的某级目录进不去），判断不了哪些文件该列；模型服务打开的文件数到了上限：调高它的打开文件数上限（如 ulimit -n）后重试。"],
+		["unknown", unlistableUnknown, "未统计：models/workbench/governance/ 进不去、读不了或判断不了在不在；检查这个路径后重试。"],
+	])("names the path that cannot be listed (PARSE_FAILED unlistable, %s) and gives the remedy for its error", async (_, envelope, line) => {
+		await act(() => appI18n.changeLanguage("zh-CN"));
+		const { code, message, retryable, details } = envelope;
 		const { client } = diffingClient({ diff: () => Promise.reject(new AisepToolError(code, message, retryable, undefined, details)) });
 		renderPage(client, fakeSessions([branchRow("feat/clean")]));
 		const c = await cell("feat/clean");
-		await vi.waitFor(() =>
-			expect(c.textContent).toBe(en["section.aiActivity.changed.unlistable"].replace("{{file}}", "models/workbench/governance/")),
-		);
+		await vi.waitFor(() => expect(c.textContent).toBe(line));
 	});
 
 	it("refetches on an interval and keeps the last number when the worktree keeps changing (WORKTREE_CHANGED)", async () => {

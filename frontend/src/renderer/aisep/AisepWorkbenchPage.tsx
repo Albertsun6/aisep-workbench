@@ -6,7 +6,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Pressable } from "@/components/ui/pressable";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageTopbar, PageTopbarTitle } from "../components/PageTopbar";
-import { APPROVAL_STAGE_TEXT, AisepErrorText, approvalProgressKey } from "./AisepApprovalProgress";
+import { APPROVAL_STAGE_TEXT, AisepErrorText, approvalProgressKey, unlistableText } from "./AisepApprovalProgress";
 import { approvalProgress } from "./data/approval-progress";
 import { aoSessionSource, type AgentSessionBucket, type AgentSessionRow, type AgentSessionSource } from "./data/ao-sessions";
 import { branchChanges, changedElementsView } from "./data/changed-elements";
@@ -537,8 +537,12 @@ const CHANGED_ELEMENTS_TEXT = {
 	branchNotInRepo: "section.aiActivity.changed.branchNotInRepo",
 	cannotCompare: "section.aiActivity.changed.cannotCompare",
 	parseFailed: "section.aiActivity.changed.parseFailed",
-	unlistable: "section.aiActivity.changed.unlistable",
 	unavailable: "section.aiActivity.changedElementsUnavailable",
+} as const satisfies Record<string, AisepMessageKey>;
+
+const UNLISTABLE_TEXT = {
+	path: "section.aiActivity.changed.unlistable",
+	ruleFile: "section.aiActivity.changed.unlistableRules",
 } as const satisfies Record<string, AisepMessageKey>;
 
 function ChangedElementsCell({ client, branch }: { client: AisepModelClient; branch: string }) {
@@ -555,7 +559,7 @@ function ChangedElementsCell({ client, branch }: { client: AisepModelClient; bra
 	if (diff.isLoading) return <span className="text-muted-foreground">{t("section.loading")}</span>;
 	const view = changedElementsView(diff.data, diff.error);
 	if (view.kind !== "count") {
-		const text = t(CHANGED_ELEMENTS_TEXT[view.kind], view.kind === "unlistable" ? { file: view.file } : undefined);
+		const text = view.kind === "unlistable" ? unlistableText(t, view, UNLISTABLE_TEXT) : t(CHANGED_ELEMENTS_TEXT[view.kind]);
 		return <span className="text-muted-foreground">{text}</span>;
 	}
 	const { element: el, relationship: rel } = view.counts;

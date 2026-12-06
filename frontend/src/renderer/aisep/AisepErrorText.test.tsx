@@ -4,7 +4,12 @@ import { APP_LOCALES, appI18n } from "../i18n";
 import { AisepErrorText } from "./AisepApprovalProgress";
 import { AisepToolError } from "./data/client";
 import unlistable from "./data/fixtures/error-parse-failed-unlistable.json";
+import unlistableEloop from "./data/fixtures/error-parse-failed-unlistable-eloop.json";
+import unlistableEmfile from "./data/fixtures/error-parse-failed-unlistable-emfile.json";
+import unlistableExclude from "./data/fixtures/error-parse-failed-unlistable-exclude.json";
 import unlistableFile from "./data/fixtures/error-parse-failed-unlistable-file.json";
+import unlistableGitignore from "./data/fixtures/error-parse-failed-unlistable-gitignore.json";
+import unlistableUnknown from "./data/fixtures/error-parse-failed-unlistable-unknown.json";
 import unlistableUntracked from "./data/fixtures/error-parse-failed-unlistable-untracked.json";
 import { McpProtocolError } from "./data/mcp-client";
 import { aisepCatalogs, aisepFixedT, type AisepMessageKey } from "./i18n";
@@ -79,19 +84,48 @@ describe("AISEP error text", () => {
 		expect(shown(error)[0]).toBe(t("gate.error", { message: t(`error.code.${code}` as AisepMessageKey, { status: error.status }) }));
 	});
 
-	// aisep #270: PARSE_FAILED with details.reason "unlistable" (recorded from model_diff / model_gate on a worktree whose
-	// directory under models/ is mode 000, or 0311 with only an untracked new file inside, or 0600, which names a file).
+	// aisep #270: PARSE_FAILED with details.reason "unlistable", recorded from model_diff / model_gate (data/changed-elements.test.ts
+	// says how each was made). The page names the path, a rule file in its own words, and gives the remedy for
+	// details.error (aisep gitio._REMEDY's groups).
 	it.each([
-		["000", unlistable],
-		["0311", unlistableUntracked],
-		["0600", unlistableFile],
-	])("names the path that cannot be listed (%s) and says to check it and the directories above it", async (_, envelope) => {
+		["000", unlistable,
+			"无法加载：models/workbench/governance/ 进不去、读不了或判断不了在不在，工作区的模型文件不完整，没有往下算；检查它和上级目录的权限，恢复后重试。"],
+		["0311", unlistableUntracked,
+			"无法加载：models/procurement/drafts/ 进不去、读不了或判断不了在不在，工作区的模型文件不完整，没有往下算；检查它和上级目录的权限，恢复后重试。"],
+		["0600", unlistableFile,
+			"无法加载：models/workbench/governance/approval-20261121092130-architecture-5de8370.ttl 进不去、读不了或判断不了在不在，工作区的模型文件不完整，没有往下算；检查它和上级目录的权限，恢复后重试。"],
+		["ELOOP", unlistableEloop,
+			"无法加载：models/workbench/governance/approval-20261121092130-architecture-5de8370.ttl 进不去、读不了或判断不了在不在，工作区的模型文件不完整，没有往下算；路径上的符号链接绕成了环或层数过多，或这个 .gitignore 本身是符号链接（git 不跟随）：去掉环、减少链接层数或换成普通文件后重试。"],
+		[".gitignore 000", unlistableGitignore,
+			"无法加载：models/procurement/.gitignore 这份规则文件读不了（也可能是它所在的某级目录进不去，它本身不一定存在），判断不了哪些文件该列，工作区的模型文件不完整，没有往下算；检查它和上级目录的权限，恢复后重试。"],
+		["EMFILE", unlistableEmfile,
+			"无法加载：models/d/d/d/d/d/d/d/d/d/d/d/d/.gitignore 这份规则文件读不了（也可能是它所在的某级目录进不去，它本身不一定存在），判断不了哪些文件该列，工作区的模型文件不完整，没有往下算；模型服务打开的文件数到了上限：调高它的打开文件数上限（如 ulimit -n）后重试。"],
+		["unknown", unlistableUnknown,
+			"无法加载：models/workbench/governance/ 进不去、读不了或判断不了在不在，工作区的模型文件不完整，没有往下算；检查这个路径后重试。"],
+		["info/exclude 000", unlistableExclude,
+			"无法加载：/home/me/repo/.git/info/exclude 这份规则文件读不了（也可能是它所在的某级目录进不去，它本身不一定存在），判断不了哪些文件该列，工作区的模型文件不完整，没有往下算；检查它和上级目录的权限，恢复后重试。"],
+	])("names the path that cannot be listed (%s) and gives the remedy for its error", async (_, envelope, line) => {
 		await appI18n.changeLanguage("zh-CN");
 		const error = new AisepToolError(envelope.code, envelope.message, envelope.retryable, undefined, envelope.details);
-		expect(shown(error)).toEqual([
-			`无法加载：${envelope.details.file} 进不去、读不了或判断不了在不在，工作区的模型文件不完整，没有往下算；检查它和上级目录的权限与符号链接，修好后重试。`,
-			`详情：${envelope.message}`,
-		]);
+		expect(shown(error)).toEqual([line, `详情：${envelope.message}`]);
+	});
+
+	// The errors no recording above has, and the default: any other errno name, "unknown", an exception class name.
+	it.each([
+		["EPERM", "检查它和上级目录的权限，恢复后重试。"],
+		["ENFILE", "整机打开的文件数到了上限：关掉别的程序或调高系统上限后重试。"],
+		["ENOENT", "列的过程中它被删掉或换成了别的：等改动停下后重试。"],
+		["ENOTDIR", "列的过程中它被删掉或换成了别的：等改动停下后重试。"],
+		["EIO", "检查这个路径后重试。"],
+		["unknown", "检查这个路径后重试。"],
+		["PermissionError", "检查这个路径后重试。"],
+		["toString", "检查这个路径后重试。"],
+	])("gives the remedy for details.error %s", async (error, remedy) => {
+		await appI18n.changeLanguage("zh-CN");
+		const details = { file: "models/a/", reason: "unlistable", error };
+		expect(shown(new AisepToolError("PARSE_FAILED", "m", false, undefined, details))[0]).toBe(
+			`无法加载：models/a/ 进不去、读不了或判断不了在不在，工作区的模型文件不完整，没有往下算；${remedy}`,
+		);
 	});
 
 	it("keeps the general PARSE_FAILED text without the unlistable reason, and the code's own text for another code", async () => {

@@ -6,7 +6,7 @@ import { useId } from "react";
 import { Check, RefreshCw } from "@/components/app-icons";
 import { Button } from "@/components/ui/button";
 import { APPROVAL_STAGES, DEFAULT_MAIN_REF, approvalProgress, type ApprovalStage } from "./data/approval-progress";
-import { AisepToolError, unlistablePath, type AisepModelClient } from "./data/client";
+import { AisepToolError, unlistableReason, type AisepModelClient, type UnlistableRemedy } from "./data/client";
 import { McpProtocolError, shouldRetryAisep } from "./data/mcp-client";
 import { aisepCatalogs, useAisepT, type AisepMessageKey, type AisepT } from "./i18n";
 
@@ -26,12 +26,33 @@ export const APPROVAL_STAGE_TEXT: Record<ApprovalStage, AisepMessageKey> = {
 
 const ERROR_CODE_PREFIX = "error.code.";
 
+const UNLISTABLE_REMEDY_TEXT = {
+	permission: "error.unlistableRemedy.permission",
+	symlink: "error.unlistableRemedy.symlink",
+	processFiles: "error.unlistableRemedy.processFiles",
+	systemFiles: "error.unlistableRemedy.systemFiles",
+	changed: "error.unlistableRemedy.changed",
+	other: "error.unlistableRemedy.other",
+} as const satisfies Record<UnlistableRemedy, AisepMessageKey>;
+
+/** An unlistable path (unlistableReason) in `keys`' words: the path or rule-file sentence, then the remedy for its error. */
+export function unlistableText(
+	t: AisepT,
+	{ file, ruleFile, remedy }: { file: string; ruleFile: boolean; remedy: UnlistableRemedy },
+	keys: { path: AisepMessageKey; ruleFile: AisepMessageKey },
+): string {
+	return t(ruleFile ? keys.ruleFile : keys.path, { file, remedy: t(UNLISTABLE_REMEDY_TEXT[remedy]) });
+}
+
 /** What an error means, in the app's language, by its code (aisep errors.CODES and the client's own). */
 function errorText(error: unknown, t: AisepT): string {
 	if (!(error instanceof AisepToolError || error instanceof McpProtocolError)) return t("error.unexpected");
-	// PARSE_FAILED also means "a directory under models/ cannot be listed": name it and say what to do.
-	const unlistable = unlistablePath(error);
-	if (unlistable !== undefined) return t("error.reason.unlistable", { file: unlistable });
+	// PARSE_FAILED also means "the workspace's model files cannot be listed in full": a path (a directory, a file or a
+	// rule file) cannot be entered, read or told present or not, for EACCES, ELOOP, EMFILE, EIO, "unknown" or another
+	// error. Name it and give the remedy for details.error.
+	const unlistable = unlistableReason(error);
+	if (unlistable !== undefined)
+		return unlistableText(t, unlistable, { path: "error.reason.unlistable", ruleFile: "error.reason.unlistableRules" });
 	const key = `${ERROR_CODE_PREFIX}${error.code}`;
 	if (!Object.hasOwn(aisepCatalogs.en, key)) return t("error.unknownCode", { code: error.code });
 	return t(key as AisepMessageKey, error instanceof McpProtocolError ? { status: error.status } : undefined);
