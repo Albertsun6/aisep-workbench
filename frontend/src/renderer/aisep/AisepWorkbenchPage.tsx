@@ -560,7 +560,7 @@ function ChangedElementsCell({ client, branch }: { client: AisepModelClient; bra
 	const view = changedElementsView(diff.data, diff.error);
 	if (view.kind !== "count") {
 		const text = view.kind === "unlistable" ? unlistableText(t, view, UNLISTABLE_TEXT) : t(CHANGED_ELEMENTS_TEXT[view.kind]);
-		return <span className="text-muted-foreground">{text}</span>;
+		return <span className="whitespace-normal text-muted-foreground wrap-anywhere">{text}</span>;
 	}
 	const { element: el, relationship: rel } = view.counts;
 	return (
