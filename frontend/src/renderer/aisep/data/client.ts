@@ -543,15 +543,25 @@ const UNLISTABLE_REMEDY: Record<string, UnlistableRemedy> = {
  * (as under a directory with read but no search permission), or a rule file git cannot read (a .gitignore, which may
  * not exist, info/exclude, info/sparse-checkout or the global ignore file, maybe absolute). details.error is the errno
  * name (EACCES, EPERM, ELOOP, EMFILE, ENFILE, ENOENT, ENOTDIR, EIO …), "unknown" when git's wording is not recognised, or
- * an exception's class name; `remedy` follows it alone. `ruleFile` tells the rule-file case from details alone (aisep
- * tells it from git's warning): a .gitignore, or a path outside models/ (git walks only models/; lstat sees only files
- * under it). Undefined for any other error, including the other PARSE_FAILED cases (a file that cannot be read or parsed).
+ * an exception's class name; `remedy` follows it alone. `ruleFile` says git could not read a rule file: by
+ * details.source when it is one of aisep's three values ("rule-file"; "directory" or "path" are not), the same judgement
+ * as aisep's first half of the message (the prefix of git's first refusing warning, not the shape of `file`). An older
+ * aisep sends no source; then, as for any other value, it is told from `file`'s shape: a .gitignore, or a path outside
+ * models/ (git walks only models/; lstat sees only files under it). That guess is wrong at least for: a relative
+ * core.excludesFile under models/ (such as models/rules.txt) and a rule file whose path holds a newline, cut before it
+ * when git's wording is not recognised (such as models/a), both told a path; a directory whose name holds a newline
+ * right after "/.gitignore", cut there when git's wording is not recognised, and a directory path that runs on to a
+ * later line ending in ".gitignore': <known wording>", both told a rule file. Undefined for any other error, including
+ * the other PARSE_FAILED cases (a file that cannot be read or parsed).
  */
 export function unlistableReason(error: unknown): { file: string; ruleFile: boolean; remedy: UnlistableRemedy } | undefined {
 	if (!(error instanceof AisepToolError) || error.code !== "PARSE_FAILED" || error.details?.reason !== "unlistable") return undefined;
-	const { file, error: errno } = error.details;
+	const { file, error: errno, source } = error.details;
 	if (typeof file !== "string") return undefined;
-	const ruleFile = file.split("/").at(-1) === ".gitignore" || !file.startsWith("models/");
+	const ruleFile =
+		source === "rule-file" ? true
+		: source === "directory" || source === "path" ? false
+		: file.split("/").at(-1) === ".gitignore" || !file.startsWith("models/");
 	const remedy = typeof errno === "string" && Object.hasOwn(UNLISTABLE_REMEDY, errno) ? UNLISTABLE_REMEDY[errno] : "other";
 	return { file, ruleFile, remedy };
 }

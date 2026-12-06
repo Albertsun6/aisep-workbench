@@ -5,6 +5,7 @@
 	"details": {
 		"file": "models/workbench/governance/",
 		"reason": "unlistable",
-		"error": "unknown"
+		"error": "unknown",
+		"source": "directory"
 	}
 }

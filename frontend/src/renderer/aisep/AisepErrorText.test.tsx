@@ -7,8 +7,10 @@ import unlistable from "./data/fixtures/error-parse-failed-unlistable.json";
 import unlistableEloop from "./data/fixtures/error-parse-failed-unlistable-eloop.json";
 import unlistableEmfile from "./data/fixtures/error-parse-failed-unlistable-emfile.json";
 import unlistableExclude from "./data/fixtures/error-parse-failed-unlistable-exclude.json";
+import unlistableExcludesFile from "./data/fixtures/error-parse-failed-unlistable-excludesfile.json";
 import unlistableFile from "./data/fixtures/error-parse-failed-unlistable-file.json";
 import unlistableGitignore from "./data/fixtures/error-parse-failed-unlistable-gitignore.json";
+import unlistableGlobal from "./data/fixtures/error-parse-failed-unlistable-global.json";
 import unlistableUnknown from "./data/fixtures/error-parse-failed-unlistable-unknown.json";
 import unlistableUntracked from "./data/fixtures/error-parse-failed-unlistable-untracked.json";
 import { McpProtocolError } from "./data/mcp-client";
@@ -104,6 +106,11 @@ describe("AISEP error text", () => {
 			"无法加载：models/workbench/governance/ 进不去、读不了或判断不了在不在，工作区的模型文件不完整，没有往下算；检查这个路径后重试。"],
 		["info/exclude 000", unlistableExclude,
 			"无法加载：/home/me/repo/.git/info/exclude 这份规则文件读不了（也可能是它所在的某级目录进不去，它本身不一定存在），判断不了哪些文件该列，工作区的模型文件不完整，没有往下算；检查它和上级目录的权限，恢复后重试。"],
+		["global ignore 000", unlistableGlobal,
+			"无法加载：/home/me/.config/git/ignore 这份规则文件读不了（也可能是它所在的某级目录进不去，它本身不一定存在），判断不了哪些文件该列，工作区的模型文件不完整，没有往下算；检查它和上级目录的权限，恢复后重试。"],
+		// details.source "rule-file": file's shape alone (under models/, not a .gitignore) would have said a path.
+		["core.excludesFile models/rules.txt 000", unlistableExcludesFile,
+			"无法加载：models/rules.txt 这份规则文件读不了（也可能是它所在的某级目录进不去，它本身不一定存在），判断不了哪些文件该列，工作区的模型文件不完整，没有往下算；检查它和上级目录的权限，恢复后重试。"],
 	])("names the path that cannot be listed (%s) and gives the remedy for its error", async (_, envelope, line) => {
 		await appI18n.changeLanguage("zh-CN");
 		const error = new AisepToolError(envelope.code, envelope.message, envelope.retryable, undefined, envelope.details);
@@ -143,6 +150,30 @@ describe("AISEP error text", () => {
 		await appI18n.changeLanguage("zh-CN");
 		const details = { file, reason: "unlistable", error: "ELOOP" };
 		expect(shown(new AisepToolError("PARSE_FAILED", "m", false, undefined, details))[0]).toBe(`无法加载：${line}`);
+	});
+
+	// details.source picks the first half (rule file or path) and nothing else: the symlink remedy still follows file's
+	// shape alone, the same with every source as without one. A directory whose name holds a newline right after
+	// "/.gitignore" (source "directory", file cut there) is told the path sentence but still the ".gitignore is itself a
+	// symbolic link" remedy (#54's limit 2, which source cannot tell).
+	it.each([
+		["models/p/.gitignore", "rule-file", true, true], ["models/p/.gitignore", "directory", false, true],
+		["models/p/.gitignore", "path", false, true], [".git/info/exclude", "rule-file", true, false],
+		["models/a/", "directory", false, false], ["models/a/", "rule-file", true, false],
+		["/h/.gitignore", "rule-file", true, false], ["models/v.ttl", "path", false, false],
+	])("ELOOP on %s with source %s: rule file %s, .gitignore remedy %s", async (file, source, ruleFile, gitignore) => {
+		await appI18n.changeLanguage("zh-CN");
+		const line = (details: Record<string, unknown>) => shown(new AisepToolError("PARSE_FAILED", "m", false, undefined, details))[0];
+		const remedy = gitignore
+			? "路径上的符号链接绕成了环或层数过多，或这个 .gitignore 本身是符号链接（git 不跟随）：去掉环、减少链接层数或换成普通文件后重试。"
+			: "路径上的符号链接绕成了环或层数过多：去掉环或减少链接层数后重试。";
+		const first = ruleFile
+			? `${file} 这份规则文件读不了（也可能是它所在的某级目录进不去，它本身不一定存在），判断不了哪些文件该列`
+			: `${file} 进不去、读不了或判断不了在不在`;
+		expect(line({ file, reason: "unlistable", error: "ELOOP", source })).toBe(`无法加载：${first}，工作区的模型文件不完整，没有往下算；${remedy}`);
+		// The remedy is the one chosen without source.
+		const withoutSource = line({ file, reason: "unlistable", error: "ELOOP" });
+		expect(withoutSource.endsWith(`；${remedy}`)).toBe(true);
 	});
 
 	it("keeps the general PARSE_FAILED text without the unlistable reason, and the code's own text for another code", async () => {
