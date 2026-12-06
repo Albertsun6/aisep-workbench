@@ -37,8 +37,9 @@ const UNLISTABLE_REMEDY_TEXT = {
 
 /**
  * An unlistable path (unlistableReason) in `keys`' words: the path or rule-file sentence, then the remedy for its error.
- * The symlink remedy also names "this .gitignore is itself a symbolic link" only for an in-tree .gitignore (a relative
- * path): git does not follow a symbolic link there, but does at info/exclude and core.excludesFile (git 2.54.0).
+ * The symlink remedy also names "this .gitignore is itself a symbolic link" when the file is named .gitignore and is not
+ * an absolute path, as an in-tree .gitignore is: git 2.54.0 does not follow a symbolic link there, but does at
+ * info/exclude and core.excludesFile (a relative core.excludesFile named .gitignore is taken for an in-tree one too).
  */
 export function unlistableText(
 	t: AisepT,
